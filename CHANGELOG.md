@@ -88,6 +88,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 - `tilescope spec` says when it cannot compute the generating function of the
   specification it found, as for one with a rotational cut or with catalytic
   variables, rather than ending with an error.
+- Monotone-tree generating functions retain the markers for points in tracked cells.
 - Component removal equations now multiply parent markers that share a child
   parameter and preserve swaps between distinct parameters.
 - Named one-cell generating functions retain their size argument for substitution and equation checks.
