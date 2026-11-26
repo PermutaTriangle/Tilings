@@ -1275,29 +1275,34 @@ class TestOneByOneVerificationStrategy(CommonTest):
         )
         assert strategy.get_specification(tiling) is from_permpal
 
+    @staticmethod
+    def basis_of(tiling):
+        return [obstruction.patt for obstruction in tiling.obstructions]
+
     def test_known_enumerations(self):
         known = OneByOneVerificationStrategy._known_enumerations(
-            Tiling.from_string("1302_2031")
+            self.basis_of(Tiling.from_string("1302_2031"))
         )
         assert [type(strategy).__name__ for strategy in known] == [
             "RdCdCoreStrategy",
             "FinitelyManySimplesStrategy",
         ]
         # the insertion encoding is left out, as pack follows it
-        tiling = Tiling.from_string("012_1032")
-        assert InsertionEncodingStrategy(
-            [obstruction.patt for obstruction in tiling.obstructions]
-        ).applies()
-        assert not OneByOneVerificationStrategy._known_enumerations(tiling)
+        basis = self.basis_of(Tiling.from_string("012_1032"))
+        assert InsertionEncodingStrategy(basis).applies()
+        assert not OneByOneVerificationStrategy._known_enumerations(basis)
 
-    def test_known_enumerations_of_degenerate_tilings(self):
-        # Permuta raises on the bases of these tilings
-        for tiling in (
-            Tiling(),
-            Tiling(obstructions=[GriddedPerm.single_cell((0,), (0, 0))]),
-            Tiling(obstructions=[GriddedPerm.empty_perm()]),
-        ):
-            assert not OneByOneVerificationStrategy._known_enumerations(tiling)
+    def test_known_enumerations_of_degenerate_bases(self):
+        # Permuta raises on these bases: none, the point's, the empty permutation's
+        for basis in ([], [Perm((0,))], [Perm(())]):
+            assert not OneByOneVerificationStrategy._known_enumerations(basis)
+        # a pattern of two points is no longer degenerate
+        assert "FinitelyManySimplesStrategy" in [
+            type(strategy).__name__
+            for strategy in OneByOneVerificationStrategy._known_enumerations(
+                [Perm((0, 1))]
+            )
+        ]
 
     def test_known_enumerations_look_for_simples_in_short_patterns_only(
         self, monkeypatch
@@ -1313,9 +1318,96 @@ class TestOneByOneVerificationStrategy(CommonTest):
         )
         for patterns in ("0123_1230", "01234_1230"):
             OneByOneVerificationStrategy._known_enumerations(
-                Tiling.from_string(patterns)
+                self.basis_of(Tiling.from_string(patterns))
             )
         assert asked == [(2, True), (2, False)]
+
+    def test_get_specification_tries_the_hints_for_each_tiling(
+        self, strategy, monkeypatch
+    ):
+        # one strategy serves every leaf of a search: the hints failing for one class
+        # must not stop them for the next
+        searched = []
+
+        def no_specification(searcher, **kwargs):
+            searched.append(searcher.start_class)
+            raise SpecificationNotFound("no specification")
+
+        def not_on_permpal(tiling):
+            raise InvalidOperationError("not on PermPAL")
+
+        monkeypatch.setattr(TileScope, "auto_search", no_specification)
+        monkeypatch.setattr(
+            OneByOneVerificationStrategy,
+            "_spec_from_permpal",
+            staticmethod(not_on_permpal),
+        )
+        tilings = [
+            Tiling.from_string("0123_1230_2301_3012"),
+            Tiling.from_string("0123_0132_0312_3012"),
+        ]
+        for tiling in tilings:
+            with pytest.raises(InvalidOperationError, match="not on PermPAL"):
+                strategy.get_specification(tiling)
+        assert searched == tilings
+
+    def test_get_specification_searches_nothing_for_a_tracked_tiling(
+        self, strategy, monkeypatch
+    ):
+        # the rotational cut takes no assumption, so the search would be point
+        # placements' alone; the base raised PermPAL's error at once
+        def no_search(searcher, **kwargs):
+            raise AssertionError("searched for a tracked tiling")
+
+        def not_on_permpal(tiling):
+            raise InvalidOperationError("not on PermPAL")
+
+        monkeypatch.setattr(TileScope, "auto_search", no_search)
+        monkeypatch.setattr(
+            OneByOneVerificationStrategy,
+            "_spec_from_permpal",
+            staticmethod(not_on_permpal),
+        )
+        tiling = Tiling.from_string("0123_1230_2301_3012").add_assumption(
+            TrackingAssumption.from_cells([(0, 0)])
+        )
+        assert strategy.verified(tiling)
+        with pytest.raises(InvalidOperationError, match="not on PermPAL"):
+            strategy.get_specification(tiling)
+
+    def test_get_specification_logs_the_known_enumerations_when_the_hints_succeed(
+        self, strategy, monkeypatch
+    ):
+        # no class with a hint and a known enumeration lacks a pack, so Permuta's
+        # answer is stood in for: the log comes first, whatever the hints find
+        logged = []
+        from_hints = object()
+
+        def not_on_permpal(tiling):
+            raise InvalidOperationError("not on PermPAL")
+
+        monkeypatch.setattr(
+            OneByOneVerificationStrategy,
+            "_spec_from_permpal",
+            staticmethod(not_on_permpal),
+        )
+        monkeypatch.setattr(
+            "tilings.strategies.verification.find_strategies",
+            lambda basis, long_runnning=True: [FinitelyManySimplesStrategy(basis)],
+        )
+        monkeypatch.setattr(
+            TileScope, "auto_search", lambda searcher, **kwargs: from_hints
+        )
+        monkeypatch.setattr(
+            logger, "info", lambda message, *args: logged.append(message % args)
+        )
+        tiling = Tiling.from_string("0123_1230_2301_3012")
+        assert strategy.get_specification(tiling) is from_hints
+        assert [line for line in logged if " applies to " in line] == [
+            "FinitelyManySimplesStrategy applies to Av(0123,1230,2301,3012), which no "
+            "pack suits and PermPAL cannot give: "
+            + FinitelyManySimplesStrategy.reference()
+        ]
 
     def test_get_specification_logs_the_known_enumerations(self, strategy, monkeypatch):
         logged = []

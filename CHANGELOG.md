@@ -53,10 +53,11 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   that no pack suits and that PermPAL cannot give, as it has no specification of
   the class or cannot be reached. It then searches with point placements and the
   hints, for at most `HINT_SEARCH_SECONDS` (60), where it used to raise, if the
-  tiling requires at most a point. It first logs the enumeration strategies of
-  Permuta that apply to the class, with their references, but the insertion
-  encoding, which its pack follows. It does both once for a tiling. Where a pack
-  suits the class, or PermPAL gives it, nothing changes.
+  tiling has no assumption and requires at most a point. It first logs the
+  enumeration strategies of Permuta that apply to the class, except the insertion
+  encoding, which its pack follows, with their references. It logs and searches
+  once for a tiling. Where a pack suits the class, or PermPAL gives it, nothing
+  changes.
 
 ### Fixed
 - `tilescope spec` says when it cannot compute the generating function of the

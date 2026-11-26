@@ -11,6 +11,7 @@ from typing import (
     Iterator,
     List,
     Optional,
+    Sequence,
     Set,
     Tuple,
     cast,
@@ -267,8 +268,8 @@ class OneByOneVerificationStrategy(BasisAwareVerificationStrategy):
     ):
         super().__init__(basis, symmetry, ignore_parent)
         self._spec: Dict[Tiling, CombinatorialSpecification] = {}
-        # the tilings for which get_specification has logged the known enumerations
-        # and tried the hints
+        # the tilings for which _spec_where_permpal_fails has logged the known
+        # enumerations and tried the hints
         self._hints_tried: Set[Tiling] = set()
 
     @staticmethod
@@ -298,38 +299,47 @@ class OneByOneVerificationStrategy(BasisAwareVerificationStrategy):
         return spec
 
     def _spec_from_hints(
-        self, comb_class: Tiling
+        self, comb_class: Tiling, basis: Sequence[Perm]
     ) -> Optional[CombinatorialSpecification[Tiling, GriddedPerm]]:
-        """Return a specification of the 1x1 tiling from point placements and the
-        strategies of the hints for its class (tilings.hints).
+        """Return a specification of the 1x1 tiling, whose obstructions' patterns are
+        the basis, from point placements and the strategies of the hints for its
+        class (tilings.hints).
 
-        Return None if the tiling requires more than a point, if no hint applies to
-        its class, or if the search finds no specification within
+        Return None if the tiling has an assumption or requires more than a point, if
+        no hint applies to its class, or if the search finds no specification within
         HINT_SEARCH_SECONDS.
 
         Examples:
             >>> strategy = OneByOneVerificationStrategy()
             >>> tiling = Tiling.from_string("0123_1230_2301_3012")
-            >>> specification = strategy._spec_from_hints(tiling)
+            >>> basis = [obstruction.patt for obstruction in tiling.obstructions]
+            >>> specification = strategy._spec_from_hints(tiling, basis)
             >>> any(type(rule.strategy).__name__ == "RotationalCutStrategy"
             ...     for rule in specification.rules_dict.values())
             True
-            >>> strategy._spec_from_hints(Tiling.from_string("0213")) is None
+            >>> strategy._spec_from_hints(
+            ...     tiling.add_single_cell_requirement(Perm((0, 1)), (0, 0)), basis
+            ... ) is None
             True
             >>> strategy._spec_from_hints(
-            ...     tiling.add_single_cell_requirement(Perm((0, 1)), (0, 0))) is None
+            ...     Tiling.from_string("0213"), [Perm((0, 2, 1, 3))]) is None
             True
         """
+        # imported here, as in pack: both modules import tilings.strategies, and with
+        # it this module
         # pylint: disable=import-outside-toplevel
         from tilings.hints import follow_hints, hints_for
         from tilings.tilescope import TileScope, TileScopePack
 
         # The hints are for the class of the obstructions, and the search is of the
-        # tiling: they help the class and the positive class, not a larger
-        # requirement.
-        basis = [obstruction.patt for obstruction in comb_class.obstructions]
+        # tiling: they help the class and the positive class. The rotational cut takes
+        # no assumption, and with a larger requirement the search runs out of time.
         point = GriddedPerm.point_perm((0, 0))
-        if comb_class.requirements not in ((), ((point,),)) or not hints_for(basis):
+        if (
+            comb_class.assumptions
+            or comb_class.requirements not in ((), ((point,),))
+            or not hints_for(basis)
+        ):
             return None
         searcher = TileScope(
             comb_class, follow_hints(TileScopePack.point_placements(), basis)
@@ -340,9 +350,9 @@ class OneByOneVerificationStrategy(BasisAwareVerificationStrategy):
             return None
 
     @classmethod
-    def _known_enumerations(cls, comb_class: Tiling) -> List[EnumerationStrategy]:
-        """Return the enumeration strategies of Permuta that apply to the class of the
-        1x1 tiling, but the insertion encoding, which pack follows.
+    def _known_enumerations(cls, basis: Sequence[Perm]) -> List[EnumerationStrategy]:
+        """Return the enumeration strategies of Permuta that apply to the class with
+        the basis, except the insertion encoding, which pack follows.
 
         Such a class's enumeration is known, with a reference. Finitely many simple
         permutations are looked for only where no pattern of the basis has more than
@@ -352,21 +362,53 @@ class OneByOneVerificationStrategy(BasisAwareVerificationStrategy):
         Examples:
             >>> [type(strategy).__name__ for strategy in (
             ...     OneByOneVerificationStrategy._known_enumerations(
-            ...         Tiling.from_string("1302_2031")))]
+            ...         [Perm((1, 3, 0, 2)), Perm((2, 0, 3, 1))]))]
             ['RdCdCoreStrategy', 'FinitelyManySimplesStrategy']
-            >>> OneByOneVerificationStrategy._known_enumerations(Tiling())
+            >>> OneByOneVerificationStrategy._known_enumerations([])
             []
         """
-        basis = [obstruction.patt for obstruction in comb_class.obstructions]
         if not basis or min(map(len, basis)) < 2:
             return []
         look_for_simples = max(map(len, basis)) <= cls._LONGEST_PATTERN_FOR_SIMPLES
+        # look_for_simples goes by position: Permuta's keyword is spelled long_runnning
+        strategies = find_strategies(basis, look_for_simples)
         return [
             strategy
-            # by position: Permuta's keyword is spelled long_runnning
-            for strategy in find_strategies(basis, look_for_simples)
+            for strategy in strategies
             if not isinstance(strategy, InsertionEncodingStrategy)
         ]
+
+    def _spec_where_permpal_fails(
+        self, comb_class: Tiling
+    ) -> Optional[CombinatorialSpecification[Tiling, GriddedPerm]]:
+        """Return a specification of the 1x1 tiling, whose class no pack suits and
+        PermPAL cannot give, from the hints for its class, or None.
+
+        The first time it is asked for a tiling, it logs the enumeration strategies of
+        Permuta that apply to the class, and then searches with the hints
+        (_spec_from_hints). Asked again for the tiling, it returns None at once:
+        get_specification keeps a specification it finds.
+
+        Examples:
+            >>> strategy = OneByOneVerificationStrategy()
+            >>> tiling = Tiling.from_string("0123_1230_2301_3012")
+            >>> strategy._spec_where_permpal_fails(tiling) is None
+            False
+            >>> strategy._spec_where_permpal_fails(tiling) is None
+            True
+        """
+        if comb_class in self._hints_tried:
+            return None
+        self._hints_tried.add(comb_class)
+        basis = [obstruction.patt for obstruction in comb_class.obstructions]
+        for strategy in self._known_enumerations(basis):
+            logger.info(
+                "%s applies to %s, which no pack suits and PermPAL cannot give: %s",
+                type(strategy).__name__,
+                Av(basis),
+                strategy.reference(),
+            )
+        return self._spec_from_hints(comb_class, basis)
 
     def get_specification(
         self, comb_class: Tiling
@@ -374,11 +416,12 @@ class OneByOneVerificationStrategy(BasisAwareVerificationStrategy):
         """Return a specification of the 1x1 tiling, from a search with its pack.
 
         If no pack suits its class, PermPAL is asked. If PermPAL has no specification
-        of the class, or cannot be reached, it logs the enumeration strategies of
-        Permuta that apply to the class, and searches with point placements and the
-        hints for the class (tilings.hints), for at most HINT_SEARCH_SECONDS. It does
-        both once for a tiling: if they find nothing, a later call raises PermPAL's
-        error as soon as PermPAL fails again.
+        of the class, or cannot be reached, get_specification logs the enumeration
+        strategies of Permuta that apply to the class, and searches with point
+        placements and the hints for the class (tilings.hints), for at most
+        HINT_SEARCH_SECONDS. It logs and searches once for a tiling: if the search
+        finds nothing, a later call raises PermPAL's error as soon as PermPAL fails
+        again.
 
         Examples:
             >>> strategy = OneByOneVerificationStrategy()
@@ -396,21 +439,7 @@ class OneByOneVerificationStrategy(BasisAwareVerificationStrategy):
                 try:
                     self._spec[comb_class] = self._spec_from_permpal(comb_class)
                 except (InvalidOperationError, requests.RequestException):
-                    if comb_class in self._hints_tried:
-                        raise
-                    self._hints_tried.add(comb_class)
-                    basis = [
-                        obstruction.patt for obstruction in comb_class.obstructions
-                    ]
-                    for strategy in self._known_enumerations(comb_class):
-                        logger.info(
-                            "%s applies to %s, which no pack suits and PermPAL "
-                            "cannot give: %s",
-                            type(strategy).__name__,
-                            Av(basis),
-                            strategy.reference(),
-                        )
-                    specification = self._spec_from_hints(comb_class)
+                    specification = self._spec_where_permpal_fails(comb_class)
                     if specification is None:
                         raise
                     self._spec[comb_class] = specification
