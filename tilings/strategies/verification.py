@@ -3,7 +3,18 @@ from collections import Counter, defaultdict
 from functools import reduce
 from itertools import chain
 from operator import mul
-from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Tuple, cast
+from typing import (
+    Any,
+    Callable,
+    Dict,
+    Iterable,
+    Iterator,
+    List,
+    Optional,
+    Set,
+    Tuple,
+    cast,
+)
 
 import requests
 from logzero import logger
@@ -241,6 +252,12 @@ class OneByOneVerificationStrategy(BasisAwareVerificationStrategy):
     # How long get_specification searches with point placements and the hints, for a
     # class that no pack suits and that PermPAL cannot give.
     HINT_SEARCH_SECONDS = 60
+    # Permuta's check for finitely many simple permutations builds an automaton from
+    # the pin words of each pattern, and its cost grows fast with their length: about
+    # a second at most where no pattern has more than four points, but 6 seconds for
+    # Av(123456, 654321) and 36 for Av(1234567, 7654321). The known enumerations
+    # ask for it only where no pattern is longer than this.
+    _LONGEST_PATTERN_FOR_SIMPLES = 4
 
     def __init__(
         self,
@@ -250,6 +267,9 @@ class OneByOneVerificationStrategy(BasisAwareVerificationStrategy):
     ):
         super().__init__(basis, symmetry, ignore_parent)
         self._spec: Dict[Tiling, CombinatorialSpecification] = {}
+        # the tilings for which get_specification has logged the known enumerations
+        # and tried the hints
+        self._hints_tried: Set[Tiling] = set()
 
     @staticmethod
     def _spec_from_permpal(tiling: Tiling) -> CombinatorialSpecification:
@@ -283,8 +303,9 @@ class OneByOneVerificationStrategy(BasisAwareVerificationStrategy):
         """Return a specification of the 1x1 tiling from point placements and the
         strategies of the hints for its class (tilings.hints).
 
-        Return None if no hint applies to the class, or if the search finds no
-        specification within HINT_SEARCH_SECONDS.
+        Return None if the tiling requires more than a point, if no hint applies to
+        its class, or if the search finds no specification within
+        HINT_SEARCH_SECONDS.
 
         Examples:
             >>> strategy = OneByOneVerificationStrategy()
@@ -295,13 +316,20 @@ class OneByOneVerificationStrategy(BasisAwareVerificationStrategy):
             True
             >>> strategy._spec_from_hints(Tiling.from_string("0213")) is None
             True
+            >>> strategy._spec_from_hints(
+            ...     tiling.add_single_cell_requirement(Perm((0, 1)), (0, 0))) is None
+            True
         """
         # pylint: disable=import-outside-toplevel
         from tilings.hints import follow_hints, hints_for
         from tilings.tilescope import TileScope, TileScopePack
 
+        # The hints are for the class of the obstructions, and the search is of the
+        # tiling: they help the class and the positive class, not a larger
+        # requirement.
         basis = [obstruction.patt for obstruction in comb_class.obstructions]
-        if not hints_for(basis):
+        point = GriddedPerm.point_perm((0, 0))
+        if comb_class.requirements not in ((), ((point,),)) or not hints_for(basis):
             return None
         searcher = TileScope(
             comb_class, follow_hints(TileScopePack.point_placements(), basis)
@@ -311,24 +339,32 @@ class OneByOneVerificationStrategy(BasisAwareVerificationStrategy):
         except (ExceededMaxtimeError, SpecificationNotFound):
             return None
 
-    @staticmethod
-    def _known_enumerations(comb_class: Tiling) -> List[EnumerationStrategy]:
+    @classmethod
+    def _known_enumerations(cls, comb_class: Tiling) -> List[EnumerationStrategy]:
         """Return the enumeration strategies of Permuta that apply to the class of the
         1x1 tiling, but the insertion encoding, which pack follows.
 
-        Such a class's enumeration is known, with a reference, though one-by-one
-        verification still counts it by a specification.
+        Such a class's enumeration is known, with a reference. Finitely many simple
+        permutations are looked for only where no pattern of the basis has more than
+        _LONGEST_PATTERN_FOR_SIMPLES points. A basis that is empty, or holds a
+        pattern of fewer than two points, gets none: Permuta raises on it.
 
         Examples:
             >>> [type(strategy).__name__ for strategy in (
             ...     OneByOneVerificationStrategy._known_enumerations(
             ...         Tiling.from_string("1302_2031")))]
             ['RdCdCoreStrategy', 'FinitelyManySimplesStrategy']
+            >>> OneByOneVerificationStrategy._known_enumerations(Tiling())
+            []
         """
         basis = [obstruction.patt for obstruction in comb_class.obstructions]
+        if not basis or min(map(len, basis)) < 2:
+            return []
+        look_for_simples = max(map(len, basis)) <= cls._LONGEST_PATTERN_FOR_SIMPLES
         return [
             strategy
-            for strategy in find_strategies(basis)
+            # by position: Permuta's keyword is spelled long_runnning
+            for strategy in find_strategies(basis, look_for_simples)
             if not isinstance(strategy, InsertionEncodingStrategy)
         ]
 
@@ -338,9 +374,11 @@ class OneByOneVerificationStrategy(BasisAwareVerificationStrategy):
         """Return a specification of the 1x1 tiling, from a search with its pack.
 
         If no pack suits its class, PermPAL is asked. If PermPAL has no specification
-        of the class, or cannot be reached, it searches with point placements and the
-        hints for the class (tilings.hints), for at most HINT_SEARCH_SECONDS. It logs
-        the enumeration strategies of Permuta that apply to the class.
+        of the class, or cannot be reached, it logs the enumeration strategies of
+        Permuta that apply to the class, and searches with point placements and the
+        hints for the class (tilings.hints), for at most HINT_SEARCH_SECONDS. It does
+        both once for a tiling: if they find nothing, a later call raises PermPAL's
+        error as soon as PermPAL fails again.
 
         Examples:
             >>> strategy = OneByOneVerificationStrategy()
@@ -350,16 +388,6 @@ class OneByOneVerificationStrategy(BasisAwareVerificationStrategy):
             [1, 1, 2, 5, 13, 31, 66]
         """
         if comb_class not in self._spec:
-            if comb_class.dimensions == (1, 1):
-                basis = [obstruction.patt for obstruction in comb_class.obstructions]
-                for strategy in self._known_enumerations(comb_class):
-                    logger.info(
-                        "%s applies to %s: %s. One-by-one verification counts the "
-                        "class by a specification all the same.",
-                        type(strategy).__name__,
-                        Av(basis),
-                        strategy.reference(),
-                    )
             try:
                 self._spec[comb_class] = super().get_specification(comb_class)
             except InvalidOperationError as e:
@@ -368,6 +396,20 @@ class OneByOneVerificationStrategy(BasisAwareVerificationStrategy):
                 try:
                     self._spec[comb_class] = self._spec_from_permpal(comb_class)
                 except (InvalidOperationError, requests.RequestException):
+                    if comb_class in self._hints_tried:
+                        raise
+                    self._hints_tried.add(comb_class)
+                    basis = [
+                        obstruction.patt for obstruction in comb_class.obstructions
+                    ]
+                    for strategy in self._known_enumerations(comb_class):
+                        logger.info(
+                            "%s applies to %s, which no pack suits and PermPAL "
+                            "cannot give: %s",
+                            type(strategy).__name__,
+                            Av(basis),
+                            strategy.reference(),
+                        )
                     specification = self._spec_from_hints(comb_class)
                     if specification is None:
                         raise

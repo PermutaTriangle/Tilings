@@ -1,5 +1,4 @@
 import abc
-import logging
 
 import pytest
 import requests
@@ -15,8 +14,12 @@ from comb_spec_searcher.exception import (
 )
 from comb_spec_searcher.strategies import VerificationRule
 from comb_spec_searcher.utils import taylor_expand
-from permuta import Perm
-from permuta.enumeration_strategies import InsertionEncodingStrategy
+from permuta import Av, Perm
+from permuta.enumeration_strategies import (
+    FinitelyManySimplesStrategy,
+    InsertionEncodingStrategy,
+)
+from permuta.enumeration_strategies.core_strategies import RdCdCoreStrategy
 from permuta.misc import DIR_NORTH
 from tilings import GriddedPerm, Tiling
 from tilings.assumptions import TrackingAssumption
@@ -1033,7 +1036,10 @@ class TestOneByOneVerificationStrategy(CommonTest):
     def test_get_specification_follows_the_hints(
         self, strategy, monkeypatch, permpal_error
     ):
+        asked = []
+
         def no_permpal(tiling):
+            asked.append(tiling)
             raise permpal_error
 
         monkeypatch.setattr(
@@ -1046,6 +1052,7 @@ class TestOneByOneVerificationStrategy(CommonTest):
         with pytest.raises(InvalidOperationError):
             strategy.pack(tiling)
         specification = strategy.get_specification(tiling)
+        assert asked == [tiling]
         assert any(
             isinstance(rule.strategy, RotationalCutStrategy)
             for rule in specification.rules_dict.values()
@@ -1064,7 +1071,11 @@ class TestOneByOneVerificationStrategy(CommonTest):
 
     @pytest.mark.timeout(120)
     def test_get_specification_follows_the_extension_hint(self, strategy, monkeypatch):
-        def not_on_permpal(tiling):
+        # every one-point extension of 012, by a new maximum: no pack suits it
+        tiling = Tiling.from_string("0123_0132_0312_3012")
+
+        def not_on_permpal(asked):
+            assert asked == tiling
             raise InvalidOperationError("Can't find spec for one by one verified rule.")
 
         monkeypatch.setattr(
@@ -1072,8 +1083,6 @@ class TestOneByOneVerificationStrategy(CommonTest):
             "_spec_from_permpal",
             staticmethod(not_on_permpal),
         )
-        # every one-point extension of 012, by a new maximum: no pack suits it
-        tiling = Tiling.from_string("0123_0132_0312_3012")
         with pytest.raises(InvalidOperationError):
             strategy.pack(tiling)
         specification = strategy.get_specification(tiling)
@@ -1085,6 +1094,12 @@ class TestOneByOneVerificationStrategy(CommonTest):
             and not rule.strategy.own_col
             for rule in specification.rules_dict.values()
         )
+        # its monotone trees count nothing by size, but its generating function
+        # counts the class
+        basis = [obstruction.patt for obstruction in tiling.obstructions]
+        assert taylor_expand(specification.get_genf(), 7) == [
+            Av(basis).count(n) for n in range(8)
+        ]
 
     def test_get_specification_asks_permpal_before_the_hints(
         self, strategy, monkeypatch
@@ -1092,27 +1107,90 @@ class TestOneByOneVerificationStrategy(CommonTest):
         def no_search(searcher, **kwargs):
             raise AssertionError("searched with the hints")
 
+        tiling = Tiling.from_string("0123_1230_2301_3012")
         from_permpal = object()
         monkeypatch.setattr(TileScope, "auto_search", no_search)
         monkeypatch.setattr(
             OneByOneVerificationStrategy,
             "_spec_from_permpal",
-            staticmethod(lambda tiling: from_permpal),
+            staticmethod(lambda asked: from_permpal if asked == tiling else None),
         )
-        tiling = Tiling.from_string("0123_1230_2301_3012")
         assert strategy.get_specification(tiling) is from_permpal
+
+    def test_get_specification_searches_nothing_for_a_class_without_hints(
+        self, strategy, monkeypatch
+    ):
+        # Av(1324) has no hint, and no pack suits it: PermPAL's error is raised at
+        # once, with no search
+        def no_search(searcher, **kwargs):
+            raise AssertionError("searched for a class without hints")
+
+        def not_on_permpal(tiling):
+            raise InvalidOperationError("not on PermPAL")
+
+        monkeypatch.setattr(TileScope, "auto_search", no_search)
+        monkeypatch.setattr(
+            OneByOneVerificationStrategy,
+            "_spec_from_permpal",
+            staticmethod(not_on_permpal),
+        )
+        with pytest.raises(InvalidOperationError, match="not on PermPAL"):
+            strategy.get_specification(Tiling.from_string("0213"))
+
+    def test_get_specification_searches_nothing_for_a_larger_requirement(
+        self, strategy, monkeypatch
+    ):
+        # the hints are for the class of the obstructions; with 01 required, the
+        # search would only run out of time
+        def no_search(searcher, **kwargs):
+            raise AssertionError("searched for a tiling that requires 01")
+
+        def not_on_permpal(tiling):
+            raise InvalidOperationError("not on PermPAL")
+
+        monkeypatch.setattr(TileScope, "auto_search", no_search)
+        monkeypatch.setattr(
+            OneByOneVerificationStrategy,
+            "_spec_from_permpal",
+            staticmethod(not_on_permpal),
+        )
+        tiling = Tiling.from_string("0123_1230_2301_3012").add_single_cell_requirement(
+            Perm((0, 1)), (0, 0)
+        )
+        with pytest.raises(InvalidOperationError, match="not on PermPAL"):
+            strategy.get_specification(tiling)
+
+    def test_get_specification_asks_nothing_for_two_requirement_lists(
+        self, strategy, monkeypatch
+    ):
+        def no_permpal(tiling):
+            raise AssertionError("asked PermPAL")
+
+        monkeypatch.setattr(
+            OneByOneVerificationStrategy, "_spec_from_permpal", staticmethod(no_permpal)
+        )
+        tiling = (
+            Tiling.from_string("0123_1230_2301_3012")
+            .add_single_cell_requirement(Perm((0, 1)), (0, 0))
+            .add_single_cell_requirement(Perm((1, 0)), (0, 0))
+        )
+        assert len(tiling.requirements) == 2
+        with pytest.raises(InvalidOperationError, match="Cannot get a specification"):
+            strategy.get_specification(tiling)
 
     @pytest.mark.parametrize("error", [ExceededMaxtimeError, SpecificationNotFound])
     def test_get_specification_raises_permpals_error_if_the_hints_find_nothing(
         self, strategy, monkeypatch, error
     ):
         searches = []
+        asked = []
 
         def no_specification(searcher, **kwargs):
             searches.append(kwargs)
             raise error("no specification")
 
         def not_on_permpal(tiling):
+            asked.append(tiling)
             raise InvalidOperationError("not on PermPAL")
 
         monkeypatch.setattr(TileScope, "auto_search", no_specification)
@@ -1127,6 +1205,75 @@ class TestOneByOneVerificationStrategy(CommonTest):
         assert searches == [
             {"max_expansion_time": OneByOneVerificationStrategy.HINT_SEARCH_SECONDS}
         ]
+        # a later call asks PermPAL again, as before, but searches no more
+        with pytest.raises(InvalidOperationError, match="not on PermPAL"):
+            strategy.get_specification(tiling)
+        assert asked == [tiling, tiling]
+        assert len(searches) == 1
+
+    def test_get_specification_of_av_1(self, strategy):
+        # the tiling of Av(1) holds the empty permutation alone, and one-by-one
+        # verification takes it
+        tiling = Tiling(obstructions=[GriddedPerm.single_cell((0,), (0, 0))])
+        assert strategy.verified(tiling)
+        specification = strategy.get_specification(tiling)
+        assert [specification.count_objects_of_size(n) for n in range(4)] == [
+            1,
+            0,
+            0,
+            0,
+        ]
+
+    @pytest.mark.timeout(120)
+    def test_get_terms_of_a_positive_class_from_permpal(self, strategy, monkeypatch):
+        # PermPAL's specification of Av(2413, 3142), which no pack suits, counts
+        # the positive class by subtracting its complement, the tiling of Av(1)
+        separable = Tiling.from_string("1302_2031")
+        with pytest.raises(InvalidOperationError):
+            strategy.pack(separable)
+        positive = separable.insert_cell((0, 0))
+        from_permpal = TileScope(
+            separable, TileScopePack.point_placements()
+        ).auto_search()
+        monkeypatch.setattr(
+            OneByOneVerificationStrategy,
+            "_spec_from_permpal",
+            staticmethod(lambda asked: from_permpal if asked == positive else None),
+        )
+        assert [strategy.get_terms(positive, n)[()] for n in range(6)] == [
+            0,
+            1,
+            2,
+            6,
+            22,
+            90,
+        ]
+
+    def test_get_specification_checks_permuta_only_where_permpal_fails(
+        self, strategy, monkeypatch
+    ):
+        def no_check(basis, long_runnning=True):
+            raise AssertionError("checked Permuta's enumeration strategies")
+
+        monkeypatch.setattr("tilings.strategies.verification.find_strategies", no_check)
+        # a pack suits Av(132, 4321)
+        specification = strategy.get_specification(Tiling.from_string("132_4321"))
+        assert [specification.count_objects_of_size(n) for n in range(5)] == [
+            1,
+            1,
+            2,
+            5,
+            13,
+        ]
+        # PermPAL gives Av(1234, 2341, 3412, 4123)
+        tiling = Tiling.from_string("0123_1230_2301_3012")
+        from_permpal = object()
+        monkeypatch.setattr(
+            OneByOneVerificationStrategy,
+            "_spec_from_permpal",
+            staticmethod(lambda asked: from_permpal if asked == tiling else None),
+        )
+        assert strategy.get_specification(tiling) is from_permpal
 
     def test_known_enumerations(self):
         known = OneByOneVerificationStrategy._known_enumerations(
@@ -1143,21 +1290,61 @@ class TestOneByOneVerificationStrategy(CommonTest):
         ).applies()
         assert not OneByOneVerificationStrategy._known_enumerations(tiling)
 
-    def test_get_specification_logs_the_known_enumerations(
-        self, strategy, monkeypatch, caplog
+    def test_known_enumerations_of_degenerate_tilings(self):
+        # Permuta raises on the bases of these tilings
+        for tiling in (
+            Tiling(),
+            Tiling(obstructions=[GriddedPerm.single_cell((0,), (0, 0))]),
+            Tiling(obstructions=[GriddedPerm.empty_perm()]),
+        ):
+            assert not OneByOneVerificationStrategy._known_enumerations(tiling)
+
+    def test_known_enumerations_look_for_simples_in_short_patterns_only(
+        self, monkeypatch
     ):
-        from_permpal = object()
+        asked = []
+
+        def find_none(basis, long_runnning=True):
+            asked.append((len(basis), long_runnning))
+            return []
+
+        monkeypatch.setattr(
+            "tilings.strategies.verification.find_strategies", find_none
+        )
+        for patterns in ("0123_1230", "01234_1230"):
+            OneByOneVerificationStrategy._known_enumerations(
+                Tiling.from_string(patterns)
+            )
+        assert asked == [(2, True), (2, False)]
+
+    def test_get_specification_logs_the_known_enumerations(self, strategy, monkeypatch):
+        logged = []
+
+        def no_specification(searcher, **kwargs):
+            raise SpecificationNotFound("no specification")
+
+        def not_on_permpal(tiling):
+            raise InvalidOperationError("not on PermPAL")
+
+        monkeypatch.setattr(TileScope, "auto_search", no_specification)
         monkeypatch.setattr(
             OneByOneVerificationStrategy,
             "_spec_from_permpal",
-            staticmethod(lambda tiling: from_permpal),
+            staticmethod(not_on_permpal),
         )
-        monkeypatch.setattr(logger, "propagate", True)
-        with caplog.at_level(logging.INFO):
-            tiling = Tiling.from_string("1302_2031")
-            assert strategy.get_specification(tiling) is from_permpal
-        assert "RdCdCoreStrategy applies to Av(1302,2031): " in caplog.text
-        assert "FinitelyManySimplesStrategy applies to Av(1302,2031): " in caplog.text
+        monkeypatch.setattr(
+            logger, "info", lambda message, *args: logged.append(message % args)
+        )
+        # no pack suits Av(2413, 3142); a later call logs nothing more
+        tiling = Tiling.from_string("1302_2031")
+        for _ in range(2):
+            with pytest.raises(InvalidOperationError, match="not on PermPAL"):
+                strategy.get_specification(tiling)
+        assert [line for line in logged if " applies to " in line] == [
+            f"{known.__name__} applies to Av(1302,2031), which no pack suits and "
+            f"PermPAL cannot give: {known.reference()}"
+            for known in (RdCdCoreStrategy, FinitelyManySimplesStrategy)
+        ]
 
     @pytest.mark.timeout(120)
     def test_get_specification(self, strategy, enum_verified):

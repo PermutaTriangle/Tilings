@@ -1209,6 +1209,20 @@ def test_follow_hints_leaves_a_pack_that_follows_them():
     assert follow_hints(pack, basis("1234_2341_3412_4123")) == pack
 
 
+def test_follow_hints_goes_on_past_a_hint_the_pack_follows():
+    # every pattern of length 3 has both hints; the pack follows the first, the
+    # rotational cuts, and must still get the second, the extension placement
+    every_length_3 = basis("123_132_213_231_312_321")
+    hints = hints_for(every_length_3)
+    assert [hint.name for hint in hints] == [
+        "rotationally stable",
+        "one-point extension",
+    ]
+    pack = TileScopePack.point_placements().add_rotational_cuts()
+    followed = follow_hints(pack, every_length_3)
+    assert all(hint.followed_by(followed) for hint in hints)
+
+
 def test_follow_hints_leaves_a_pack_for_a_class_without_hints():
     pack = TileScopePack.point_placements()
     assert follow_hints(pack, basis("1324")) == pack
