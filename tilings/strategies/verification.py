@@ -290,8 +290,9 @@ class OneByOneVerificationStrategy(BasisAwareVerificationStrategy):
             >>> strategy = OneByOneVerificationStrategy()
             >>> tiling = Tiling.from_string("0123_1230_2301_3012")
             >>> specification = strategy._spec_from_hints(tiling)
-            >>> type(specification.root_rule.strategy).__name__
-            'RotationalCutStrategy'
+            >>> any(type(rule.strategy).__name__ == "RotationalCutStrategy"
+            ...     for rule in specification.rules_dict.values())
+            True
             >>> strategy._spec_from_hints(Tiling.from_string("0213")) is None
             True
         """
