@@ -3,18 +3,7 @@ from collections import Counter, defaultdict
 from functools import reduce
 from itertools import chain
 from operator import mul
-from typing import (
-    TYPE_CHECKING,
-    Any,
-    Callable,
-    Dict,
-    Iterable,
-    Iterator,
-    List,
-    Optional,
-    Tuple,
-    cast,
-)
+from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Tuple, cast
 
 import requests
 from logzero import logger
@@ -57,9 +46,6 @@ from tilings.strategies import (
 )
 
 from .abstract import BasisAwareVerificationStrategy
-
-if TYPE_CHECKING:
-    from tilings.tilescope import TileScopePack
 
 x = var("x")
 
@@ -253,7 +239,7 @@ class OneByOneVerificationRule(VerificationRule[Tiling, GriddedPerm]):
 
 class OneByOneVerificationStrategy(BasisAwareVerificationStrategy):
     # How long get_specification searches with point placements and the hints, for a
-    # class that no pack suits, before it asks PermPAL.
+    # class that no pack suits and that PermPAL cannot give.
     HINT_SEARCH_SECONDS = 60
 
     def __init__(
@@ -302,6 +288,10 @@ class OneByOneVerificationStrategy(BasisAwareVerificationStrategy):
 
         Examples:
             >>> strategy = OneByOneVerificationStrategy()
+            >>> tiling = Tiling.from_string("0123_1230_2301_3012")
+            >>> specification = strategy._spec_from_hints(tiling)
+            >>> type(specification.root_rule.strategy).__name__
+            'RotationalCutStrategy'
             >>> strategy._spec_from_hints(Tiling.from_string("0213")) is None
             True
         """
@@ -346,17 +336,17 @@ class OneByOneVerificationStrategy(BasisAwareVerificationStrategy):
     ) -> CombinatorialSpecification[Tiling, GriddedPerm]:
         """Return a specification of the 1x1 tiling, from a search with its pack.
 
-        If no pack suits its class, it searches with point placements and the hints
-        for the class, for at most HINT_SEARCH_SECONDS, and asks PermPAL if that
-        finds no specification. It logs the enumeration strategies of Permuta that
-        apply to the class.
+        If no pack suits its class, PermPAL is asked. If PermPAL has no specification
+        of the class, or cannot be reached, it searches with point placements and the
+        hints for the class (tilings.hints), for at most HINT_SEARCH_SECONDS. It logs
+        the enumeration strategies of Permuta that apply to the class.
 
         Examples:
             >>> strategy = OneByOneVerificationStrategy()
-            >>> tiling = Tiling.from_string("0123_1230_2301_3012")
+            >>> tiling = Tiling.from_string("132_4321")
             >>> specification = strategy.get_specification(tiling)
-            >>> type(specification.root_rule.strategy).__name__
-            'RotationalCutStrategy'
+            >>> [specification.count_objects_of_size(n) for n in range(7)]
+            [1, 1, 2, 5, 13, 31, 66]
         """
         if comb_class not in self._spec:
             if comb_class.dimensions == (1, 1):
@@ -374,10 +364,13 @@ class OneByOneVerificationStrategy(BasisAwareVerificationStrategy):
             except InvalidOperationError as e:
                 if len(comb_class.requirements) > 1 or comb_class.dimensions != (1, 1):
                     raise e
-                specification = self._spec_from_hints(comb_class)
-                if specification is None:
-                    specification = self._spec_from_permpal(comb_class)
-                self._spec[comb_class] = specification
+                try:
+                    self._spec[comb_class] = self._spec_from_permpal(comb_class)
+                except (InvalidOperationError, requests.RequestException):
+                    specification = self._spec_from_hints(comb_class)
+                    if specification is None:
+                        raise
+                    self._spec[comb_class] = specification
         return self._spec[comb_class]
 
     def get_complement_spec(self, tiling: Tiling) -> CombinatorialSpecification:
@@ -388,42 +381,13 @@ class OneByOneVerificationStrategy(BasisAwareVerificationStrategy):
         return self.get_specification(complement)
 
     def pack(self, comb_class: Tiling) -> StrategyPack:
-        """Return the pack that searches for a specification of the 1x1 tiling: one
-        that suits its class, with the strategies of the hints for the class.
-
-        Raise InvalidOperationError if no pack suits the class.
-
-        Examples:
-            >>> from tilings.strategies.rotation import RotationalCutFactory
-            >>> strategy = OneByOneVerificationStrategy()
-            >>> pack = strategy.pack(Tiling.from_string("012_120_201"))
-            >>> RotationalCutFactory() in pack
-            True
-        """
         if any(isinstance(ass, ComponentAssumption) for ass in comb_class.assumptions):
             return ComponentVerificationStrategy().pack(comb_class)
         # pylint: disable=import-outside-toplevel
-        from tilings.hints import follow_hints
+        from tilings.tilescope import TileScopePack
 
         assert comb_class.dimensions == (1, 1)
         basis, _ = comb_class.cell_basis()[(0, 0)]
-        return follow_hints(self._suited_pack(comb_class, basis), basis)
-
-    @staticmethod
-    def _suited_pack(comb_class: Tiling, basis: List[Perm]) -> "TileScopePack":
-        """Return the pack that suits the class of the 1x1 tiling, whose basis is given,
-        or raise InvalidOperationError if none does.
-
-        Examples:
-            >>> tiling = Tiling.from_string("012_1032")
-            >>> OneByOneVerificationStrategy._suited_pack(
-            ...     tiling, [obstruction.patt for obstruction in tiling.obstructions]
-            ... ).name
-            'regular_insertion_encoding_top'
-        """
-        # pylint: disable=import-outside-toplevel
-        from tilings.tilescope import TileScopePack
-
         if any(
             any(p.contains(patt) for patt in basis)
             for p in [

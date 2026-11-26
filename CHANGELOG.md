@@ -49,13 +49,13 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   the pack can take it.
 
 ### Changed
-- `OneByOneVerificationStrategy` follows the hints for the class of each 1x1
-  tiling it counts. The pack it searches with gets the hints' strategies, and for
-  a class that no pack suits it searches with point placements and the hints, for
-  at most `HINT_SEARCH_SECONDS` (60), before it asks PermPAL. It also logs the
-  enumeration strategies of Permuta that apply to the class, but the insertion
-  encoding, which the pack follows, with their references: the class's enumeration
-  is known, though it is still counted by a specification.
+- `OneByOneVerificationStrategy` follows the hints for the class of a 1x1 tiling
+  that no pack suits and that PermPAL cannot give, as it has no specification of
+  the class or cannot be reached. It then searches with point placements and the
+  hints, for at most `HINT_SEARCH_SECONDS` (60), where it used to raise. It also
+  logs the enumeration strategies of Permuta that apply to the class, but the
+  insertion encoding, which its pack follows, with their references: the class's
+  enumeration is known, though it is still counted by a specification.
 
 ### Fixed
 - `tilescope spec` says when it cannot compute the generating function of the

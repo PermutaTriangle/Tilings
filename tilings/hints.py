@@ -26,7 +26,8 @@ into that point and Av(B) (TileScopePack.add_extension_placement, or
 --extension-placement on the command line).
 
 follow_hints adds the strategies of every hint for a class to a pack. One-by-one
-verification follows the hints for the class of each 1x1 tiling it counts.
+verification follows them for a 1x1 tiling that no pack suits and that PermPAL
+cannot give.
 """
 
 from typing import (
