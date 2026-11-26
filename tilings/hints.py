@@ -24,9 +24,21 @@ extension. Or the pack can be given a partial placement of the topmost point, wi
 obstruction inferral to the length of B's longest pattern, which turns the class
 into that point and Av(B) (TileScopePack.add_extension_placement, or
 --extension-placement on the command line).
+
+follow_hints adds the strategies of every hint for a class to a pack. One-by-one
+verification follows the hints for the class of each 1x1 tiling it counts.
 """
 
-from typing import Iterable, List, NamedTuple, Optional, Sequence, Set, Tuple
+from typing import (
+    TYPE_CHECKING,
+    Iterable,
+    List,
+    NamedTuple,
+    Optional,
+    Sequence,
+    Set,
+    Tuple,
+)
 
 from comb_spec_searcher import StrategyPack
 from comb_spec_searcher.typing import CSSstrategy
@@ -46,15 +58,23 @@ from tilings.strategies.rotation import (
     rotation_kind,
 )
 
+if TYPE_CHECKING:
+    from tilings.strategy_pack import TileScopePack
+
 __all__ = [
     "Hint",
     "OnePointExtension",
     "extension_placement_arguments",
     "find_one_point_extension",
     "find_one_point_extension_chain",
+    "follow_hints",
     "hints_for",
     "one_point_extensions",
 ]
+
+# The hints' names, by which follow_hints knows how to follow each.
+_ROTATION_HINT = "rotationally stable"
+_EXTENSION_HINT = "one-point extension"
 
 
 class _ExtensionWords(NamedTuple):
@@ -173,7 +193,7 @@ def _rotation_hint(patterns: Basis) -> Optional[Hint]:
             f"of length n - {cuts}."
         )
     return Hint(
-        "rotationally stable",
+        _ROTATION_HINT,
         f"The class is closed under rotation of its {rotation} ({why}), so it has n "
         f"times as many permutations of length n as {counted} of length n - 1."
         f"{again} Search for {search} instead: its generating function G gives the "
@@ -410,7 +430,7 @@ def _extension_hint(patterns: Basis) -> Optional[Hint]:
         return None
     directions, length = extension_placement_arguments(chain)
     return Hint(
-        "one-point extension",
+        _EXTENSION_HINT,
         _extension_message(chain, directions, length),
         (
             RequirementPlacementFactory(partial=True, dirs=directions),
@@ -438,3 +458,37 @@ def hints_for(basis: Iterable[Perm]) -> List[Hint]:
         if hint is not None:
             found.append(hint)
     return found
+
+
+def follow_hints(pack: "TileScopePack", basis: Iterable[Perm]) -> "TileScopePack":
+    """Return the pack with the strategies of each hint for the class with the basis
+    added, where it does not have them yet.
+
+    A class closed under rotation gets the rotational cuts (add_rotational_cuts), and
+    a one-point extension the partial placement and obstruction inferral
+    (add_extension_placement). A pack that has a requirement placement or
+    obstruction inferral already cannot take the second, and goes without it.
+
+    Examples:
+        >>> from tilings.strategy_pack import TileScopePack
+        >>> pack = follow_hints(TileScopePack.point_placements(), (
+        ...     Perm.to_standard(word) for word in ("1234", "2341", "3412", "4123")))
+        >>> RotationalCutFactory() in pack
+        True
+        >>> pack = TileScopePack.point_placements()
+        >>> follow_hints(pack, [Perm((0, 2, 1, 3))]) == pack
+        True
+    """
+    patterns = Basis.from_iterable(basis)
+    for hint in hints_for(patterns):
+        if hint.followed_by(pack):
+            continue
+        if hint.name == _ROTATION_HINT:
+            pack = pack.add_rotational_cuts()
+        elif hint.name == _EXTENSION_HINT:
+            arguments = extension_placement_arguments(_chain_of_minimal(set(patterns)))
+            try:
+                pack = pack.add_extension_placement(*arguments)
+            except ValueError:
+                pass  # it has a requirement placement or obstruction inferral
+    return pack

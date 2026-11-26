@@ -1,13 +1,22 @@
 import abc
+import logging
 
 import pytest
 import sympy
+from logzero import logger
 
 from comb_spec_searcher import CombinatorialSpecification, StrategyPack
-from comb_spec_searcher.exception import InvalidOperationError, StrategyDoesNotApply
+from comb_spec_searcher.exception import (
+    ExceededMaxtimeError,
+    InvalidOperationError,
+    SpecificationNotFound,
+    StrategyDoesNotApply,
+)
 from comb_spec_searcher.strategies import VerificationRule
 from comb_spec_searcher.utils import taylor_expand
 from permuta import Perm
+from permuta.enumeration_strategies import InsertionEncodingStrategy
+from permuta.misc import DIR_NORTH
 from tilings import GriddedPerm, Tiling
 from tilings.assumptions import TrackingAssumption
 from tilings.strategies import (
@@ -23,7 +32,9 @@ from tilings.strategies import (
 )
 from tilings.strategies.detect_components import DetectComponentsStrategy
 from tilings.strategies.experimental_verification import SubclassVerificationStrategy
-from tilings.tilescope import TileScopePack
+from tilings.strategies.requirement_placement import RequirementPlacementStrategy
+from tilings.strategies.rotation import RotationalCutStrategy
+from tilings.tilescope import TileScope, TileScopePack
 
 
 class CommonTest(abc.ABC):
@@ -993,6 +1004,128 @@ class TestOneByOneVerificationStrategy(CommonTest):
         # )
         with pytest.raises(InvalidOperationError):
             strategy.pack(enum_verified[6])
+
+    def test_pack_follows_the_hints(self, strategy):
+        # closed under rotation, and a subclass of a symmetry of Av(231)
+        assert strategy.pack(Tiling.from_string("012_120_201")) == (
+            TileScopePack.point_and_row_and_col_placements()
+            .add_verification(BasicVerificationStrategy(), replace=True)
+            .add_rotational_cuts()
+        )
+        # every one-point extension of 01, by a new maximum, and a subclass of a
+        # symmetry of Av(231)
+        assert strategy.pack(Tiling.from_string("012_021_201")) == (
+            TileScopePack.point_and_row_and_col_placements()
+            .add_verification(BasicVerificationStrategy(), replace=True)
+            .add_extension_placement((DIR_NORTH,), 2)
+        )
+
+    @pytest.mark.timeout(120)
+    def test_get_specification_follows_the_hints(self, strategy, monkeypatch):
+        def no_permpal(tiling):
+            raise AssertionError(f"PermPAL was asked for {tiling}")
+
+        monkeypatch.setattr(
+            OneByOneVerificationStrategy, "_spec_from_permpal", staticmethod(no_permpal)
+        )
+        # no pack suits the class, which is closed under rotation
+        tiling = Tiling.from_string("0123_1230_2301_3012").add_single_cell_requirement(
+            Perm((0,)), (0, 0)
+        )
+        with pytest.raises(InvalidOperationError):
+            strategy.pack(tiling)
+        specification = strategy.get_specification(tiling)
+        assert any(
+            isinstance(rule.strategy, RotationalCutStrategy)
+            for rule in specification.rules_dict.values()
+        )
+        expanded = specification.expand_verified()
+        assert [expanded.count_objects_of_size(n) for n in range(8)] == [
+            0,
+            1,
+            2,
+            6,
+            20,
+            65,
+            198,
+            560,
+        ]
+
+    @pytest.mark.timeout(120)
+    def test_get_specification_follows_the_extension_hint(self, strategy, monkeypatch):
+        def no_permpal(tiling):
+            raise AssertionError(f"PermPAL was asked for {tiling}")
+
+        monkeypatch.setattr(
+            OneByOneVerificationStrategy, "_spec_from_permpal", staticmethod(no_permpal)
+        )
+        # every one-point extension of 012, by a new maximum: no pack suits it
+        tiling = Tiling.from_string("0123_0132_0312_3012")
+        with pytest.raises(InvalidOperationError):
+            strategy.pack(tiling)
+        specification = strategy.get_specification(tiling)
+        # the partial placement of the topmost point, in a row of its own
+        assert any(
+            isinstance(rule.strategy, RequirementPlacementStrategy)
+            and rule.strategy.direction == DIR_NORTH
+            and rule.strategy.own_row
+            and not rule.strategy.own_col
+            for rule in specification.rules_dict.values()
+        )
+
+    @pytest.mark.parametrize("error", [ExceededMaxtimeError, SpecificationNotFound])
+    def test_get_specification_asks_permpal_after_the_hints(
+        self, strategy, monkeypatch, error
+    ):
+        searches = []
+
+        def no_specification(searcher, **kwargs):
+            searches.append(kwargs)
+            raise error("no specification")
+
+        from_permpal = object()
+        monkeypatch.setattr(TileScope, "auto_search", no_specification)
+        monkeypatch.setattr(
+            OneByOneVerificationStrategy,
+            "_spec_from_permpal",
+            staticmethod(lambda tiling: from_permpal),
+        )
+        tiling = Tiling.from_string("0123_1230_2301_3012")
+        assert strategy.get_specification(tiling) is from_permpal
+        assert searches == [
+            {"max_expansion_time": OneByOneVerificationStrategy.HINT_SEARCH_SECONDS}
+        ]
+
+    def test_known_enumerations(self):
+        known = OneByOneVerificationStrategy._known_enumerations(
+            Tiling.from_string("1302_2031")
+        )
+        assert [type(strategy).__name__ for strategy in known] == [
+            "RdCdCoreStrategy",
+            "FinitelyManySimplesStrategy",
+        ]
+        # the insertion encoding is left out, as pack follows it
+        tiling = Tiling.from_string("012_1032")
+        assert InsertionEncodingStrategy(
+            [obstruction.patt for obstruction in tiling.obstructions]
+        ).applies()
+        assert not OneByOneVerificationStrategy._known_enumerations(tiling)
+
+    def test_get_specification_logs_the_known_enumerations(
+        self, strategy, monkeypatch, caplog
+    ):
+        from_permpal = object()
+        monkeypatch.setattr(
+            OneByOneVerificationStrategy,
+            "_spec_from_permpal",
+            staticmethod(lambda tiling: from_permpal),
+        )
+        monkeypatch.setattr(logger, "propagate", True)
+        with caplog.at_level(logging.INFO):
+            tiling = Tiling.from_string("1302_2031")
+            assert strategy.get_specification(tiling) is from_permpal
+        assert "RdCdCoreStrategy applies to Av(1302,2031): " in caplog.text
+        assert "FinitelyManySimplesStrategy applies to Av(1302,2031): " in caplog.text
 
     @pytest.mark.timeout(120)
     def test_get_specification(self, strategy, enum_verified):

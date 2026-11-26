@@ -44,6 +44,18 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   the class's chain. The placement places the points of point requirements, so
   the flag warns of a pack that inserts none into the class's tiling, such as
   `row_and_col_placements`.
+- `tilings.hints.follow_hints(pack, basis)`, which adds to a pack the strategies of
+  each hint for the class: the rotational cuts, and the extension placement where
+  the pack can take it.
+
+### Changed
+- `OneByOneVerificationStrategy` follows the hints for the class of each 1x1
+  tiling it counts. The pack it searches with gets the hints' strategies, and for
+  a class that no pack suits it searches with point placements and the hints, for
+  at most `HINT_SEARCH_SECONDS` (60), before it asks PermPAL. It also logs the
+  enumeration strategies of Permuta that apply to the class, but the insertion
+  encoding, which the pack follows, with their references: the class's enumeration
+  is known, though it is still counted by a specification.
 
 ### Fixed
 - `tilescope spec` says when it cannot compute the generating function of the
