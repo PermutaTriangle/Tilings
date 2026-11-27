@@ -25,8 +25,10 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 - `Tiling.to_bytes` writes the length of each list in as many bytes as it
   needs, where it wrote two and dropped what did not fit: a tiling with 65,536
   or more obstructions, requirement lists or assumptions, or as many gridded
-  perms in one of them, now comes back from `Tiling.from_bytes` as itself, not
-  as another tiling. A length below 128 takes one byte.
+  perms in one of them, now comes back from `Tiling.from_bytes` as itself,
+  where it came back as another tiling or raised an error. A length below 128
+  takes one byte. Bytes written before this change decode as another tiling,
+  with no error, so anything that kept them must make them again.
 
 ## [4.1.0] - 2026-01-15
 ### Changed

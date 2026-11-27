@@ -9,7 +9,11 @@ import sympy
 from permuta import Perm
 from tilings import GriddedPerm, Tiling
 from tilings.algorithms import Fusion as FusionAlg
-from tilings.assumptions import TrackingAssumption
+from tilings.assumptions import (
+    SkewComponentAssumption,
+    SumComponentAssumption,
+    TrackingAssumption,
+)
 from tilings.exception import InvalidOperationError
 from tilings.tiling import _count_from_bytes, _count_to_bytes
 
@@ -564,6 +568,35 @@ def test_bytes_of_obstructions_at_each_length_of_count(count, length_of_count):
 def test_bytes_of_65536_gridded_perms(make_tiling):
     # each length was written in two bytes, so a list of 65,536 came back empty
     tiling = make_tiling(gridded_perms_of_length_nine(65536))
+    assert Tiling.from_bytes(tiling.to_bytes()) == tiling
+
+
+@pytest.mark.parametrize(
+    "assumption_type",
+    [TrackingAssumption, SumComponentAssumption, SkewComponentAssumption],
+)
+def test_bytes_of_each_type_of_assumption(assumption_type):
+    # an assumption's type is written as a byte of its own, 0, 1 or 2
+    point = GriddedPerm.single_cell(Perm((0,)), (0, 0))
+    tiling = unsimplified_tiling(
+        gridded_perms_of_length_nine(1), assumptions=[assumption_type([point])]
+    )
+    tiling_back = Tiling.from_bytes(tiling.to_bytes())
+    assert tiling_back == tiling
+    assert [type(assumption) for assumption in tiling_back.assumptions] == [
+        assumption_type
+    ]
+
+
+def test_bytes_of_an_unsimplified_tiling():
+    # from_bytes gives back the tiling as to_bytes wrote it, without simplifying:
+    # 012 contains 01, so a simplified tiling would drop it
+    obstructions = [
+        GriddedPerm.single_cell(Perm((0, 1)), (0, 0)),
+        GriddedPerm.single_cell(Perm((0, 1, 2)), (0, 0)),
+    ]
+    tiling = unsimplified_tiling(obstructions)
+    assert len(tiling.obstructions) == 2
     assert Tiling.from_bytes(tiling.to_bytes()) == tiling
 
 
