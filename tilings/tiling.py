@@ -84,6 +84,51 @@ CachedProperties = TypedDict(
 )
 
 
+def _count_to_bytes(count: int) -> List[int]:
+    """Return the bytes that write the count, seven bits to a byte.
+
+    The lowest seven bits come first, and each byte but the last has its top bit
+    set (unsigned LEB128), so a count of any size fits, and a count below 128
+    takes one byte. Tiling.to_bytes writes the length of each list with it.
+
+    Examples:
+        >>> _count_to_bytes(0)
+        [0]
+        >>> _count_to_bytes(127)
+        [127]
+        >>> _count_to_bytes(128)
+        [128, 1]
+        >>> _count_to_bytes(65536)
+        [128, 128, 4]
+    """
+    count_bytes: List[int] = []
+    while count > 0x7F:
+        count_bytes.append((count & 0x7F) | 0x80)
+        count >>= 7
+    count_bytes.append(count)
+    return count_bytes
+
+
+def _count_from_bytes(compressed: array, offset: int) -> Tuple[int, int]:
+    """Return the count that _count_to_bytes wrote at the offset of the array,
+    and the offset after it.
+
+    Examples:
+        >>> _count_from_bytes(array("B", [127]), 0)
+        (127, 1)
+        >>> _count_from_bytes(array("B", [5, 128, 128, 4, 9]), 1)
+        (65536, 4)
+    """
+    count = shift = 0
+    byte = compressed[offset]
+    while byte > 0x7F:
+        count |= (byte & 0x7F) << shift
+        shift += 7
+        offset += 1
+        byte = compressed[offset]
+    return count | (byte << shift), offset + 1
+
+
 class Tiling(CombinatorialClass):
     """Tiling class.
 
@@ -395,31 +440,34 @@ class Tiling(CombinatorialClass):
     # -------------------------------------------------------------
 
     def to_bytes(self) -> bytes:
-        """Compresses the tiling by flattening the sets of cells into lists of
-        integers which are concatenated together, every list preceeded by its
-        size. The obstructions are compressed and concatenated to the list, as
-        are the requirement lists."""
+        """Return the tiling written as bytes, which from_bytes reads back.
 
-        def split_16bit(n) -> Tuple[int, int]:
-            """
-            Takes a 16 bit integer and splits it into
-            (lower 8bits, upper 8bits).
-            """
-            return (n & 0xFF, (n >> 8) & 0xFF)
+        Each list is written after its length, in as many bytes as the length
+        needs: the obstructions, the requirement lists and each one's gridded
+        perms, then, if the tiling has any, the assumptions and each one's gridded
+        perms. A gridded perm is written as a byte for its length, then a byte for
+        each of its values and its cells' coordinates, and an assumption's gridded
+        perms follow a byte for its type. Equal tilings are written alike.
 
-        result = []  # type: List[int]
-        result.extend(split_16bit(len(self.obstructions)))
+        Examples:
+            >>> list(Tiling.from_string("123").to_bytes())
+            [1, 3, 0, 1, 2, 0, 0, 0, 0, 0, 0, 0]
+            >>> tiling = Tiling.from_string("123_231")
+            >>> Tiling.from_bytes(tiling.to_bytes()) == tiling
+            True
+        """
+        result = _count_to_bytes(len(self.obstructions))
         result.extend(
             chain.from_iterable([len(ob)] + ob.compress() for ob in self.obstructions)
         )
-        result.extend(split_16bit(len(self.requirements)))
+        result.extend(_count_to_bytes(len(self.requirements)))
         for reqlist in self.requirements:
-            result.extend(split_16bit(len(reqlist)))
+            result.extend(_count_to_bytes(len(reqlist)))
             result.extend(
                 chain.from_iterable([len(req)] + req.compress() for req in reqlist)
             )
         if self.assumptions:
-            result.extend(split_16bit(len(self.assumptions)))
+            result.extend(_count_to_bytes(len(self.assumptions)))
             for assumption in self.assumptions:
                 if isinstance(assumption, SkewComponentAssumption):
                     result.append(2)
@@ -429,7 +477,7 @@ class Tiling(CombinatorialClass):
                     result.append(0)
                 else:
                     raise ValueError("Not a valid assumption.")
-                result.extend(split_16bit(len(assumption.gps)))
+                result.extend(_count_to_bytes(len(assumption.gps)))
                 result.extend(
                     chain.from_iterable(
                         [len(gp)] + gp.compress() for gp in assumption.gps
@@ -440,25 +488,21 @@ class Tiling(CombinatorialClass):
 
     @classmethod
     def from_bytes(cls, b: bytes) -> "Tiling":
-        """Given a compressed tiling in the form of an 1-byte array, decompress
-        it and return a tiling."""
-        # pylint: disable=too-many-locals
+        """Return the tiling that to_bytes wrote as the bytes b.
 
-        def merge_8bit(lh, uh):
-            """
-            Takes two 16 bit integers and merges them into
-            one 16 bit integer assuming lh is lower half and
-            uh is the upper half.
-            """
-            return lh | (uh << 8)
+        Examples:
+            >>> tiling = Tiling.from_bytes(bytes([1, 3, 0, 1, 2, 0, 0, 0, 0, 0, 0, 0]))
+            >>> tiling == Tiling.from_string("123")
+            True
+        """
+        # pylint: disable=too-many-locals
 
         def recreate_gp_list(offset):
             """
             Return the gplist implied started at the offset, together
             with the offset after reading it.
             """
-            ngps = merge_8bit(arr[offset], arr[offset + 1])
-            offset += 2
+            ngps, offset = _count_from_bytes(arr, offset)
             res = []
             for _ in range(ngps):
                 pattlen = arr[offset]
@@ -470,8 +514,7 @@ class Tiling(CombinatorialClass):
         arr = array("B", b)
         obstructions, offset = recreate_gp_list(0)
 
-        nreqs = merge_8bit(arr[offset], arr[offset + 1])
-        offset += 2
+        nreqs, offset = _count_from_bytes(arr, offset)
         requirements = []
         for _ in range(nreqs):
             reqlist, offset = recreate_gp_list(offset)
@@ -479,8 +522,7 @@ class Tiling(CombinatorialClass):
 
         assumptions = []
         if offset < len(arr):
-            nassumptions = merge_8bit(arr[offset], arr[offset + 1])
-            offset += 2
+            nassumptions, offset = _count_from_bytes(arr, offset)
             for _ in range(nassumptions):
                 assumption_type = arr[offset]
                 offset += 1
