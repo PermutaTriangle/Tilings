@@ -27,8 +27,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   or more obstructions, requirement lists or assumptions, or as many gridded
   perms in one of them, now comes back from `Tiling.from_bytes` as itself,
   where it came back as another tiling or raised an error. A length below 128
-  takes one byte. Bytes written before this change decode as another tiling,
-  with no error, so anything that kept them must make them again.
+  takes one byte. Bytes written before this change may come back as another
+  tiling, or raise an error, so anything that kept them must make them again.
 
 ## [4.1.0] - 2026-01-15
 ### Changed
