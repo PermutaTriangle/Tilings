@@ -17,6 +17,7 @@ from tilings.hints import (
     extension_placement_arguments,
     find_one_point_extension,
     find_one_point_extension_chain,
+    follow_hints,
     hints_for,
     one_point_extensions,
 )
@@ -1179,3 +1180,66 @@ def test_the_pack_method_takes_an_integral_length():
     )
     _, inferral = extension_strategies(pack)
     assert inferral.maxlen == 3 and type(inferral.maxlen) is int
+
+
+def test_follow_hints_adds_the_rotational_cuts():
+    pack = TileScopePack.point_placements()
+    assert follow_hints(pack, basis("1234_2341_3412_4123")) == (
+        pack.add_rotational_cuts()
+    )
+
+
+def test_follow_hints_adds_the_extension_placement():
+    pack = TileScopePack.point_placements()
+    assert follow_hints(pack, basis("1234_1243_1423_4123")) == (
+        pack.add_extension_placement((DIR_NORTH,), 3)
+    )
+
+
+def test_follow_hints_follows_both_hints():
+    every_length_3 = basis("123_132_213_231_312_321")
+    followed = follow_hints(TileScopePack.point_placements(), every_length_3)
+    hints = hints_for(every_length_3)
+    assert len(hints) == 2
+    assert all(hint.followed_by(followed) for hint in hints)
+
+
+def test_follow_hints_leaves_a_pack_that_follows_them():
+    pack = TileScopePack.point_placements().add_rotational_cuts()
+    assert follow_hints(pack, basis("1234_2341_3412_4123")) == pack
+
+
+def test_follow_hints_goes_on_past_a_hint_the_pack_follows():
+    # every pattern of length 3 has both hints; the pack follows the first, the
+    # rotational cuts, and must still get the second, the extension placement
+    every_length_3 = basis("123_132_213_231_312_321")
+    hints = hints_for(every_length_3)
+    assert [hint.name for hint in hints] == [
+        "rotationally stable",
+        "one-point extension",
+    ]
+    pack = TileScopePack.point_placements().add_rotational_cuts()
+    followed = follow_hints(pack, every_length_3)
+    assert all(hint.followed_by(followed) for hint in hints)
+
+
+def test_follow_hints_leaves_a_pack_for_a_class_without_hints():
+    pack = TileScopePack.point_placements()
+    assert follow_hints(pack, basis("1324")) == pack
+    assert follow_hints(pack, []) == pack
+
+
+def test_follow_hints_goes_without_what_the_pack_cannot_take():
+    # with obstruction inferral already, the pack cannot take the extension's
+    pack = TileScopePack.point_placements().add_inferral(
+        strat.ObstructionInferralFactory(4)
+    )
+    every_length_3 = basis("123_132_213_231_312_321")
+    assert follow_hints(pack, every_length_3) == pack.add_rotational_cuts()
+
+
+def test_follow_hints_takes_any_iterable_of_patterns():
+    pack = TileScopePack.point_placements()
+    patterns = basis("1234_2341_3412_4123")
+    assert follow_hints(pack, iter(patterns)) == follow_hints(pack, patterns)
+    assert follow_hints(pack, patterns + patterns[:1]) == follow_hints(pack, patterns)
