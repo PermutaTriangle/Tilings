@@ -1,6 +1,7 @@
 import json
+from array import array
 from collections import Counter
-from itertools import chain, product
+from itertools import chain, islice, permutations, product
 
 import pytest
 import sympy
@@ -8,8 +9,13 @@ import sympy
 from permuta import Perm
 from tilings import GriddedPerm, Tiling
 from tilings.algorithms import Fusion as FusionAlg
-from tilings.assumptions import TrackingAssumption
+from tilings.assumptions import (
+    SkewComponentAssumption,
+    SumComponentAssumption,
+    TrackingAssumption,
+)
 from tilings.exception import InvalidOperationError
+from tilings.tiling import _count_from_bytes, _count_to_bytes
 
 
 @pytest.fixture
@@ -485,6 +491,113 @@ def test_bytes(compresstil):
         compresstil.to_bytes()
         == Tiling(compresstil.obstructions, compresstil.requirements).to_bytes()
     )
+
+
+def gridded_perms_of_length_nine(count):
+    """The first count perms of length 9, none of which contains another, as
+    gridded perms in the cell (0, 0)."""
+    return [
+        GriddedPerm.single_cell(Perm(values), (0, 0))
+        for values in islice(permutations(range(9)), count)
+    ]
+
+
+def unsimplified_tiling(obstructions=(), requirements=(), assumptions=()):
+    return Tiling(
+        obstructions,
+        requirements,
+        assumptions,
+        remove_empty_rows_and_cols=False,
+        derive_empty=False,
+        simplify=False,
+    )
+
+
+@pytest.mark.parametrize(
+    "count, length_of_count",
+    [
+        (0, 1),
+        (127, 1),
+        (128, 2),
+        (16383, 2),
+        (16384, 3),
+        (2**21 - 1, 3),
+        (2**21, 4),
+        (2**64, 10),
+    ],
+)
+def test_count_to_bytes_and_back(count, length_of_count):
+    count_bytes = _count_to_bytes(count)
+    assert len(count_bytes) == length_of_count
+    # a byte with its top bit set on either side, which reading the count leaves
+    compressed = array("B", [255] + count_bytes + [255])
+    assert _count_from_bytes(compressed, 1) == (count, 1 + length_of_count)
+
+
+@pytest.mark.parametrize(
+    "count, length_of_count", [(0, 1), (127, 1), (128, 2), (16383, 2), (16384, 3)]
+)
+def test_bytes_of_obstructions_at_each_length_of_count(count, length_of_count):
+    tiling = unsimplified_tiling(gridded_perms_of_length_nine(count))
+    compressed = tiling.to_bytes()
+    # the count, then each gridded perm's length, values and cells, then no
+    # requirement lists
+    assert len(compressed) == length_of_count + count * (1 + 9 + 2 * 9) + 1
+    assert Tiling.from_bytes(compressed) == tiling
+
+
+@pytest.mark.parametrize(
+    "make_tiling",
+    [
+        lambda gps: unsimplified_tiling(obstructions=gps),
+        lambda gps: unsimplified_tiling(requirements=[[gp] for gp in gps]),
+        lambda gps: unsimplified_tiling(requirements=[gps]),
+        lambda gps: unsimplified_tiling(
+            assumptions=[TrackingAssumption([gp]) for gp in gps]
+        ),
+        lambda gps: unsimplified_tiling(assumptions=[TrackingAssumption(gps)]),
+    ],
+    ids=[
+        "obstructions",
+        "requirement lists",
+        "a requirement list",
+        "assumptions",
+        "an assumption",
+    ],
+)
+def test_bytes_of_65536_gridded_perms(make_tiling):
+    # each length was written in two bytes, so a list of 65,536 came back empty
+    tiling = make_tiling(gridded_perms_of_length_nine(65536))
+    assert Tiling.from_bytes(tiling.to_bytes()) == tiling
+
+
+@pytest.mark.parametrize(
+    "assumption_type",
+    [TrackingAssumption, SumComponentAssumption, SkewComponentAssumption],
+)
+def test_bytes_of_each_type_of_assumption(assumption_type):
+    # an assumption's type is written as a byte of its own, 0, 1 or 2
+    point = GriddedPerm.single_cell(Perm((0,)), (0, 0))
+    tiling = unsimplified_tiling(
+        gridded_perms_of_length_nine(1), assumptions=[assumption_type([point])]
+    )
+    tiling_back = Tiling.from_bytes(tiling.to_bytes())
+    assert tiling_back == tiling
+    assert [type(assumption) for assumption in tiling_back.assumptions] == [
+        assumption_type
+    ]
+
+
+def test_bytes_of_an_unsimplified_tiling():
+    # from_bytes gives back the tiling as to_bytes wrote it, without simplifying:
+    # 012 contains 01, so a simplified tiling would drop it
+    obstructions = [
+        GriddedPerm.single_cell(Perm((0, 1)), (0, 0)),
+        GriddedPerm.single_cell(Perm((0, 1, 2)), (0, 0)),
+    ]
+    tiling = unsimplified_tiling(obstructions)
+    assert len(tiling.obstructions) == 2
+    assert Tiling.from_bytes(tiling.to_bytes()) == tiling
 
 
 def test_json(compresstil):
