@@ -103,6 +103,13 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   1x1: `TileScopePack.setup_subclass_verification` no longer fails an assertion
   there, and keeps a `SubclassVerificationFactory` whose perms to check are
   given.
+- `Tiling.to_bytes` writes the length of each list in as many bytes as it
+  needs, where it wrote two and dropped what did not fit: a tiling with 65,536
+  or more obstructions, requirement lists or assumptions, or as many gridded
+  perms in one of them, now comes back from `Tiling.from_bytes` as itself,
+  where it came back as another tiling or raised an error. A length below 128
+  takes one byte. Bytes written before this change may come back as another
+  tiling, or raise an error, so anything that kept them must make them again.
 
 ### Changed
 
