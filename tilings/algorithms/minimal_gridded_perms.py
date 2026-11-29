@@ -11,7 +11,8 @@ __all__ = ["MinimalGriddedPerms"]
 Cell = Tuple[int, int]
 GPTuple = Tuple[GriddedPerm, ...]
 Reqs = Tuple[GPTuple, ...]
-WorkPackets = Tuple[GriddedPerm, GPTuple, Cell]
+# A work packet's gridded perm, goal, last cell and flag.
+WorkPackets = Tuple[GriddedPerm, GPTuple, Cell, bool]
 
 
 class QueuePacket:
@@ -410,6 +411,45 @@ class MinimalGriddedPerms:
             nextgp = gp.insert_specific_point(cell, idx, val)
             yield idx, nextgp
 
+    @staticmethod
+    def _next_mindices(
+        mindices: Dict[Cell, int], cell: Cell, idx: int
+    ) -> Dict[Cell, int]:
+        """Return the minimum indices after a point is inserted at idx in cell.
+
+        Another cell's minimum index past idx moves on by one, one at idx or before
+        stays, and the cell's own is the index after the point.
+
+        Examples:
+            >>> MinimalGriddedPerms._next_mindices({(0, 0): 2, (1, 0): 4}, (0, 0), 3)
+            {(1, 0): 5, (0, 0): 4}
+            >>> MinimalGriddedPerms._next_mindices({(0, 0): 2, (1, 0): 3}, (1, 1), 3)
+            {(0, 0): 2, (1, 0): 3, (1, 1): 4}
+        """
+        following = {
+            c: i if i <= idx else i + 1 for c, i in mindices.items() if c != cell
+        }
+        following[cell] = idx + 1
+        return following
+
+    @staticmethod
+    def _widened_mindices(
+        mindices: Dict[Cell, int], other: Dict[Cell, int]
+    ) -> Dict[Cell, int]:
+        """Return the least of two packets' minimum indices, cell by cell.
+
+        A cell missing from either has the minimum index 0, so it is left out. A
+        packet with the least can insert every point either could.
+
+        Examples:
+            >>> first, second = {(0, 0): 2, (1, 0): 4}, {(0, 0): 3, (1, 0): 1}
+            >>> MinimalGriddedPerms._widened_mindices(first, second)
+            {(0, 0): 2, (1, 0): 1}
+            >>> MinimalGriddedPerms._widened_mindices({(0, 0): 2}, {(1, 0): 1})
+            {}
+        """
+        return {c: min(i, other[c]) for c, i in mindices.items() if c in other}
+
     def minimal_gridded_perms(
         self, yield_non_minimal: bool = False, max_length_to_build: Optional[int] = None
     ) -> Iterator[GriddedPerm]:
@@ -466,11 +506,21 @@ class MinimalGriddedPerms:
                     qpacket.gp, cell, qpacket.mindices.get(cell, 0)
                 ):
                     # The work_packets_done is used to ensure the same
-                    # task is not processed twice.
-                    key = (nextgp, qpacket.gps, next_cell)
+                    # task is not processed twice. A packet with the gridded
+                    # perm, goal, last cell and flag of one made before differs
+                    # from it in its minimum indices at most. The earlier one
+                    # is not processed yet, as every packet of a length is made
+                    # before one is, so it is widened to do the work of both.
+                    key = (nextgp, qpacket.gps, next_cell, localised)
                     if key in work_packets_done:
+                        earlier = work_packets_done[key]
+                        if earlier is not None:
+                            earlier.mindices = self._widened_mindices(
+                                earlier.mindices,
+                                self._next_mindices(qpacket.mindices, cell, idx),
+                            )
                         continue
-                    work_packets_done.add(key)
+                    work_packets_done[key] = None
                     # Only work with gridded permutations avoiding the
                     # obstructions, and those which we haven't yielded a
                     # subgridded permutation.
@@ -491,27 +541,20 @@ class MinimalGriddedPerms:
                     elif (
                         max_length_to_build is None or len(nextgp) < max_length_to_build
                     ):
-                        # Update the minimum index that we inserted a
-                        # a point into each cell.
-                        next_mindices = {
-                            c: i if i <= idx else i + 1
-                            for c, i in qpacket.mindices.items()
-                            if c != cell
-                        }
-                        next_mindices[cell] = idx + 1
-                        # Add the work to the queue
-                        heappush(
-                            queue,
-                            QueuePacket(
-                                nextgp,
-                                qpacket.gps,
-                                next_cell,
-                                localised,
-                                next_mindices,
-                            ),
+                        # Add the work to the queue, with the minimum index
+                        # that we inserted a point into each cell.
+                        packet = QueuePacket(
+                            nextgp,
+                            qpacket.gps,
+                            next_cell,
+                            localised,
+                            self._next_mindices(qpacket.mindices, cell, idx),
                         )
+                        work_packets_done[key] = packet
+                        heappush(queue, packet)
 
-        work_packets_done: Set[WorkPackets] = set()
+        # The packet made for each key, or None if it was not queued.
+        work_packets_done: Dict[WorkPackets, Optional[QueuePacket]] = {}
         curr_len = -1
         while queue:
             # take the next gridded permutation of the queue, together with the

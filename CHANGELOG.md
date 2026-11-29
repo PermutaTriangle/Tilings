@@ -120,6 +120,11 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 - `Tiling.generate_known_equinumerous_tilings` returns only tilings with the same
   counts. It applied the symmetries of a cell to a cell with a nonempty cell right
   below it, as its test that the cell is alone in its column skipped that row.
+- `MinimalGriddedPerms` finds every minimal gridded perm whatever the order of its
+  requirement lists. It skipped a work packet when one with the same gridded
+  perm, goal and last cell came before it, whatever its minimum indices and its
+  flag, so some orders found nothing. Now such a packet, with the same flag too,
+  widens the earlier one's minimum indices, so that it does the work of both.
 
 ### Changed
 
