@@ -22,6 +22,9 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 - A `Tiling` no longer drops two requirement lists that imply each other, such
   as `[12]` and `[12, 123]`: `GriddedPermReduction.remove_redundant` tests each
   list against the lists it kept before it, so one of the two stays.
+- `Tiling.generate_known_equinumerous_tilings` returns only tilings with the same
+  counts. It applied the symmetries of a cell to a cell with a nonempty cell right
+  below it, as its test that the cell is alone in its column skipped that row.
 
 ## [4.1.0] - 2026-01-15
 ### Changed
