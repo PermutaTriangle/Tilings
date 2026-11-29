@@ -82,6 +82,9 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   permutation, not necessarily minimal, that avoids the obstructions given and
   contains a gridded permutation of each requirement list given, or None if there
   is none.
+- `tilings.hints.follow_hints(pack, basis)`, which adds to a pack the strategies of
+  each hint for the class: the rotational cuts, and the extension placement where
+  the pack can take it.
 
 ### Fixed
 
@@ -144,6 +147,15 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   requirements: it looks for one gridded permutation on the tiling with
   `GriddedPermSearch`, where it built minimal gridded permutations, the
   shortest first, until it had one.
+- `OneByOneVerificationStrategy` follows the hints for the class of a 1x1 tiling
+  that no pack suits and that PermPAL cannot give, as it has no specification of
+  the class or cannot be reached. It then searches with point placements and the
+  hints, for at most `HINT_SEARCH_SECONDS` (60), where it used to raise, if the
+  tiling has no assumption and requires at most a point. It first logs the
+  enumeration strategies of Permuta that apply to the class, except the insertion
+  encoding, which its pack follows, with their references. It logs and searches
+  once for a tiling. Where a pack suits the class, or PermPAL gives it, nothing
+  changes.
 
 ### Removed
 
