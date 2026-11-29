@@ -2795,3 +2795,24 @@ def test_generate_known_equinumerous_tilings_cell_alone_in_its_column():
         til.enmerate_gp_up_to(5) == expected
         for til in t.generate_known_equinumerous_tilings()
     )
+
+
+def test_generate_known_equinumerous_tilings_three_rows():
+    # The cell (1, 1) has the nonempty cell (1, 0) below it and the empty cell
+    # (1, 2) above it, so it is not alone in its column, though one other row of
+    # its column is empty.
+    t = Tiling(
+        obstructions=(
+            GriddedPerm((1, 0), ((1, 1), (1, 1))),
+            GriddedPerm((1, 0, 2), ((0, 1), (1, 0), (1, 1))),
+            GriddedPerm((0, 1), ((0, 2), (0, 2))),
+            GriddedPerm((0,), ((1, 2),)),
+        )
+    )
+    assert t.dimensions == (2, 3)
+    expected = t.enmerate_gp_up_to(4)
+    assert expected == [1, 4, 15, 61, 279]
+    assert all(
+        til.enmerate_gp_up_to(4) == expected
+        for til in Tiling._equinumerous_transpositions(t)
+    )
