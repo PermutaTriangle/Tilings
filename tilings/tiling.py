@@ -51,6 +51,7 @@ from .assumptions import (
     SkewComponentAssumption,
     SumComponentAssumption,
     TrackingAssumption,
+    swapped_component_class,
 )
 from .exception import InvalidOperationError
 from .griddedperm import GriddedPerm
@@ -894,23 +895,42 @@ class Tiling(CombinatorialClass):
     # -------------------------------------------------------------
 
     def _transform(
-        self, transf, gptransf: Callable[[GriddedPerm], GriddedPerm]
+        self,
+        transf,
+        gptransf: Callable[[GriddedPerm], GriddedPerm],
+        swap_components: bool = False,
     ) -> "Tiling":
+        """Return the tiling with each of its gridded perms mapped by gptransf.
+
+        The obstructions, the requirements and the assumptions are mapped; transf,
+        the map of cells, is not used. With swap_components, a sum component
+        assumption becomes a skew component assumption and a skew one a sum one,
+        as a symmetry that turns sum components into skew components needs.
+
+        Examples:
+            >>> tiling = Tiling.from_string("123").add_assumption(
+            ...     SumComponentAssumption.from_cells([(0, 0)])
+            ... )
+            >>> tiling.reverse().assumptions
+            (SkewComponentAssumption((GriddedPerm((0,), ((0, 0),)),)),)
+            >>> tiling.inverse().assumptions
+            (SumComponentAssumption((GriddedPerm((0,), ((0, 0),)),)),)
         """
-        Transforms the tiling according to the two transformation functions
-        given. The first transf is mapping of cells while gptransf is a
-        transformation of GriddedPerm that calls some internal method.
-        # TODO: transf is not used...
-        """
+
+        def transformed(assumption: TrackingAssumption) -> TrackingAssumption:
+            new_class = (
+                swapped_component_class(assumption)
+                if swap_components
+                else assumption.__class__
+            )
+            return new_class(gptransf(gp) for gp in assumption.gps)
+
         return Tiling(
             obstructions=(gptransf(ob) for ob in self.obstructions),
             requirements=(
                 [gptransf(req) for req in reqlist] for reqlist in self.requirements
             ),
-            assumptions=(
-                ass.__class__(gptransf(gp) for gp in ass.gps)
-                for ass in self._assumptions
-            ),
+            assumptions=(transformed(ass) for ass in self._assumptions),
             remove_empty_rows_and_cols=False,
             derive_empty=False,
             simplify=False,
@@ -927,7 +947,7 @@ class Tiling(CombinatorialClass):
             return (self.dimensions[0] - cell[0] - 1, cell[1])
 
         reversed_tiling = self._transform(
-            reverse_cell, lambda gp: gp.reverse(reverse_cell)
+            reverse_cell, lambda gp: gp.reverse(reverse_cell), swap_components=True
         )
         if not regions:
             return reversed_tiling
@@ -943,7 +963,9 @@ class Tiling(CombinatorialClass):
             return (cell[0], self.dimensions[1] - cell[1] - 1)
 
         return self._transform(
-            complement_cell, lambda gp: gp.complement(complement_cell)
+            complement_cell,
+            lambda gp: gp.complement(complement_cell),
+            swap_components=True,
         )
 
     def inverse(self) -> "Tiling":
@@ -970,7 +992,11 @@ class Tiling(CombinatorialClass):
         def rotate270_cell(cell: Cell) -> Cell:
             return (self.dimensions[1] - cell[1] - 1, cell[0])
 
-        return self._transform(rotate270_cell, lambda gp: gp.rotate270(rotate270_cell))
+        return self._transform(
+            rotate270_cell,
+            lambda gp: gp.rotate270(rotate270_cell),
+            swap_components=True,
+        )
 
     def rotate180(self) -> "Tiling":
         """Rotate 180 degrees"""
@@ -986,7 +1012,9 @@ class Tiling(CombinatorialClass):
         def rotate90_cell(cell: Cell) -> Cell:
             return (cell[1], self.dimensions[0] - cell[0] - 1)
 
-        return self._transform(rotate90_cell, lambda gp: gp.rotate90(rotate90_cell))
+        return self._transform(
+            rotate90_cell, lambda gp: gp.rotate90(rotate90_cell), swap_components=True
+        )
 
     def all_symmetries(self) -> Set["Tiling"]:
         """

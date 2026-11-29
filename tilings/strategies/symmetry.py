@@ -7,12 +7,7 @@ from comb_spec_searcher import StrategyFactory, SymmetryStrategy
 from comb_spec_searcher.exception import StrategyDoesNotApply
 from permuta import Perm
 from tilings import GriddedPerm, Tiling
-from tilings.assumptions import (
-    ComponentAssumption,
-    SkewComponentAssumption,
-    SumComponentAssumption,
-    TrackingAssumption,
-)
+from tilings.assumptions import TrackingAssumption, swapped_component_class
 
 __all__ = ("SymmetriesFactory",)
 
@@ -36,11 +31,7 @@ class TilingSymmetryStrategy(SymmetryStrategy[Tiling, GriddedPerm]):
     def _assumption_type_swap(
         assumption: TrackingAssumption,
     ) -> Type[TrackingAssumption]:
-        if isinstance(assumption, ComponentAssumption):
-            if isinstance(assumption, SumComponentAssumption):
-                return SkewComponentAssumption
-            return SumComponentAssumption
-        return assumption.__class__
+        return swapped_component_class(assumption)
 
     @staticmethod
     def _assumption_type_identity(
