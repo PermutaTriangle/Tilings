@@ -2810,6 +2810,24 @@ def test_column_and_row_maps_of_component_assumptions(
         assert carries(tiling, image, gp_map)
 
 
+def test_permute_columns_of_a_component_assumption_by_a_cycle():
+    # column perm[i] goes to i, so column x goes to perm.index(x): (1, 2, 0) puts
+    # columns 0 and 1 at 2 and 0, and (2, 0, 1) at 1 and 2
+    tiling = Tiling(
+        obstructions=(
+            GriddedPerm((0, 1, 2), ((0, 0), (0, 0), (0, 0))),
+            GriddedPerm((1, 0), ((1, 0), (1, 0))),
+            GriddedPerm((0, 1), ((2, 0), (2, 0))),
+        ),
+        assumptions=(SumComponentAssumption.from_cells([(0, 0), (1, 0)]),),
+    )
+    with pytest.raises(InvalidOperationError):
+        tiling.permute_columns((1, 2, 0))
+    image = tiling.permute_columns((2, 0, 1))
+    assert [type(ass) for ass in image.assumptions] == [SumComponentAssumption]
+    assert carries(tiling, image, lambda gp: gp.permute_columns((2, 0, 1)))
+
+
 @pytest.mark.parametrize(
     "assumption",
     [
@@ -2873,21 +2891,40 @@ def test_cell_maps_of_component_assumptions(mapping, swaps, component):
         both.apply_perm_map_to_cell(mapping, (0, 0))
 
 
+def rotate_cell(cell):
+    """The map of a tiling that rotates the points of a cell."""
+    return lambda tiling: tiling.apply_perm_map_to_cell(
+        lambda perm: perm.rotate(), cell
+    )
+
+
 @pytest.mark.parametrize(
-    "assumption",
+    "assumption, member",
     [
-        # the column maps are left out
-        SumComponentAssumption.from_cells([(0, 0), (1, 0)]),
+        # the column maps of this tiling are left out, but not those of its
+        # rotation, which has the two cells in one column
+        (
+            SumComponentAssumption.from_cells([(0, 0), (1, 0)]),
+            lambda tiling: tiling.rotate90().column_reverse(0),
+        ),
         # the maps of cell (0, 0) that turn sum components into skew ones swap it
-        SkewComponentAssumption.from_cells([(0, 0)]),
-        # the maps of cell (0, 0) are left out
-        TrackingAssumption([GriddedPerm((0, 1, 2), ((0, 0), (0, 0), (1, 0)))]),
+        (SkewComponentAssumption.from_cells([(0, 0)]), rotate_cell((0, 0))),
+        # the maps of cell (0, 0) are left out, but not those of cell (1, 0)
+        (
+            TrackingAssumption([GriddedPerm((0, 1, 2), ((0, 0), (0, 0), (1, 0)))]),
+            rotate_cell((1, 0)),
+        ),
+        # one point in cell (0, 0) leaves its maps in
+        (
+            TrackingAssumption([GriddedPerm((0, 1), ((0, 0), (1, 0)))]),
+            rotate_cell((0, 0)),
+        ),
     ],
 )
-def test_generate_known_equinumerous_tilings_keeps_the_values(assumption):
+def test_generate_known_equinumerous_tilings_keeps_the_values(assumption, member):
     tiling = ROW_TILING.add_assumption(assumption)
     family = tiling.generate_known_equinumerous_tilings()
-    assert len(family) > 1
+    assert member(tiling) in family
     expected = parameter_distributions(tiling, 5)
     assert all(parameter_distributions(t, 5) == expected for t in family)
 
