@@ -413,6 +413,25 @@ class MinimalGriddedPerms:
             nextgp = gp.insert_specific_point(cell, idx, val)
             yield idx, nextgp
 
+    @staticmethod
+    def _next_mindices(
+        mindices: Dict[Cell, int], cell: Cell, idx: int
+    ) -> Dict[Cell, int]:
+        """Return the minimum indices after a point is inserted at idx in cell.
+
+        Another cell's minimum index past idx moves on by one, and the cell's own
+        is the index after the point.
+
+        Examples:
+            >>> MinimalGriddedPerms._next_mindices({(0, 0): 2, (1, 0): 4}, (0, 0), 3)
+            {(1, 0): 5, (0, 0): 4}
+        """
+        following = {
+            c: i if i <= idx else i + 1 for c, i in mindices.items() if c != cell
+        }
+        following[cell] = idx + 1
+        return following
+
     def minimal_gridded_perms(
         self, yield_non_minimal: bool = False, max_length_to_build: Optional[int] = None
     ) -> Iterator[GriddedPerm]:
@@ -453,16 +472,6 @@ class MinimalGriddedPerms:
             """Return True if a subgridded perm was yielded."""
             return gp.contains(*yielded)
 
-        def next_mindices(
-            mindices: Dict[Cell, int], cell: Cell, idx: int
-        ) -> Dict[Cell, int]:
-            """Return the minimum indices after a point is inserted at idx in cell."""
-            following = {
-                c: i if i <= idx else i + 1 for c, i in mindices.items() if c != cell
-            }
-            following[cell] = idx + 1
-            return following
-
         def already_made(key: WorkPackets, made: MadePacket) -> bool:
             """Return True if a packet identical to the one made was made before.
 
@@ -475,9 +484,9 @@ class MinimalGriddedPerms:
                 work_packets_done[key] = [made]
                 return False
             localised, mindices, cell, idx = made
-            following = next_mindices(mindices, cell, idx)
+            following = self._next_mindices(mindices, cell, idx)
             if any(
-                other[0] == localised and next_mindices(*other[1:]) == following
+                other[0] == localised and self._next_mindices(*other[1:]) == following
                 for other in earlier
             ):
                 return True
@@ -536,7 +545,7 @@ class MinimalGriddedPerms:
                                 qpacket.gps,
                                 next_cell,
                                 localised,
-                                next_mindices(qpacket.mindices, cell, idx),
+                                self._next_mindices(qpacket.mindices, cell, idx),
                             ),
                         )
 
