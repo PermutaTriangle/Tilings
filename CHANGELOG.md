@@ -26,6 +26,18 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   `all_symmetries`, turn a sum component assumption into a skew component
   assumption and a skew one into a sum one, as the symmetry strategies do. They
   kept its class, so its parameter had another distribution on the image.
+- `Tiling.column_reverse` and `row_complement` turn a sum component assumption
+  with all its cells in the column, or the row, into a skew one, and a skew one
+  into a sum one, and `apply_perm_map_to_cell` does so for one on the cell alone
+  under a map that takes 01 to 10. They kept the class, so its parameter had
+  another distribution on the image. These, `permute_columns` and `permute_rows`
+  raise `InvalidOperationError` for a component assumption with cells both in and
+  out of what they change, or whose columns, or rows, they reorder, as in general
+  neither class then counts its components on the image. So
+  `generate_known_equinumerous_tilings` keeps the values of the assumptions as
+  well as the counts: it leaves out those maps, and the maps of a cell where a
+  tracking assumption has a gridded perm with two or more points in the cell and
+  some outside it.
 
 ## [4.1.0] - 2026-01-15
 ### Changed
