@@ -2593,6 +2593,13 @@ def test_permute_rows_with_more_columns_than_rows():
     assert mapped == set(image.gridded_perms(5))
 
 
+def test_permute_columns_and_rows_of_the_empty_tiling():
+    # its one obstruction is the empty gridded perm
+    empty = Tiling((GriddedPerm.empty_perm(),))
+    assert empty.permute_columns((0,)) == empty
+    assert empty.permute_rows((0,)) == empty
+
+
 def test_apply_perm_map_to_cell():
     assert Tiling(
         obstructions=(

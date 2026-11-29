@@ -469,12 +469,22 @@ class GriddedPerm(CombinatorialObject):
         )
 
     def permute_columns(self, perm: Iterable[int]) -> "GriddedPerm":
-        """Given an initial state of columns 12...n, permute them using the provided
-        permutation.
+        """Return the gridded perm with its columns permuted: column perm[i] goes
+        to i.
+
+        The points keep their rows and their values, and the points of a column
+        keep their order. The permutation must have a place for each column of the
+        gridded perm, which the empty gridded perm has none of.
+
+        Examples:
+            >>> GriddedPerm((0, 1), ((0, 0), (1, 1))).permute_columns((1, 0))
+            GriddedPerm((1, 0), ((0, 1), (1, 0)))
+            >>> GriddedPerm.empty_perm().permute_columns((0,))
+            GriddedPerm((), ())
         """
         if not isinstance(perm, Perm):
             perm = Perm(perm)
-        assert len(perm) > max(x for x, y in self.pos)
+        assert len(perm) > max((x for x, _ in self.pos), default=-1)
         cols: List[List[Tuple[int, int]]] = [[] for _ in range(len(perm))]
         for v, (x, y) in self:
             cols[x].append((v, y))
@@ -490,15 +500,17 @@ class GriddedPerm(CombinatorialObject):
 
         The points keep their columns and their order, and the points of a row keep
         the order of their values. The permutation must have a place for each row
-        of the gridded perm.
+        of the gridded perm, which the empty gridded perm has none of.
 
         Examples:
             >>> GriddedPerm((0, 2, 1), ((1, 0), (2, 1), (3, 0))).permute_rows((1, 0))
             GriddedPerm((1, 0, 2), ((1, 1), (2, 0), (3, 1)))
+            >>> GriddedPerm.empty_perm().permute_rows((0,))
+            GriddedPerm((), ())
         """
         if not isinstance(perm, Perm):
             perm = Perm(perm)
-        assert len(perm) > max(y for _, y in self.pos)
+        assert len(perm) > max((y for _, y in self.pos), default=-1)
         back_map = dict(zip(perm, range(len(perm))))
         positions = [(x, back_map[y]) for x, y in self.pos]
         occ: List[List[int]] = [[] for _ in range(len(perm))]

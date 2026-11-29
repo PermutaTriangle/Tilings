@@ -513,6 +513,15 @@ def test_permute_rows_with_more_columns_than_rows():
         GriddedPerm((0, 1), ((0, 0), (0, 2))).permute_rows((1, 0))
 
 
+def test_permute_the_empty_gridded_perm():
+    # with no points, every permutation has a place for each of its columns and
+    # rows, the empty one too
+    empty = GriddedPerm.empty_perm()
+    for perm in ((), (0,), (2, 0, 1)):
+        assert empty.permute_columns(perm) == empty
+        assert empty.permute_rows(perm) == empty
+
+
 def test_to_jsonable():
     assert GriddedPerm(
         (5, 1, 4, 2, 7, 3, 6, 0),
