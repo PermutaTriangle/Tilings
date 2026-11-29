@@ -51,6 +51,7 @@ from .assumptions import (
     SkewComponentAssumption,
     SumComponentAssumption,
     TrackingAssumption,
+    swapped_component_class,
 )
 from .exception import InvalidOperationError
 from .griddedperm import GriddedPerm
@@ -917,12 +918,12 @@ class Tiling(CombinatorialClass):
         """
 
         def transformed(assumption: TrackingAssumption) -> TrackingAssumption:
-            gps = (gptransf(gp) for gp in assumption.gps)
-            if swap_components and isinstance(assumption, SumComponentAssumption):
-                return SkewComponentAssumption(gps)
-            if swap_components and isinstance(assumption, SkewComponentAssumption):
-                return SumComponentAssumption(gps)
-            return assumption.__class__(gps)
+            new_class = (
+                swapped_component_class(assumption)
+                if swap_components
+                else assumption.__class__
+            )
+            return new_class(gptransf(gp) for gp in assumption.gps)
 
         return Tiling(
             obstructions=(gptransf(ob) for ob in self.obstructions),

@@ -1275,10 +1275,11 @@ def test_symmetries_of_component_assumptions(symmetry, swaps):
     for t in component_tilings():
         image = getattr(t, symmetry)()
         component_class = SkewComponentAssumption if swaps else SumComponentAssumption
-        assert [type(ass) for ass in image.assumptions] == [
+        # a Tiling sorts its assumptions, so the classes are compared as a multiset
+        assert Counter(type(ass) for ass in image.assumptions) == Counter(
             component_class if isinstance(ass, SumComponentAssumption) else type(ass)
             for ass in t.assumptions
-        ]
+        )
         assert parameter_distributions(image, 5) == parameter_distributions(t, 5)
 
 
@@ -1289,6 +1290,76 @@ def test_all_symmetries_of_component_assumptions():
             parameter_distributions(image, 5) == expected
             for image in t.all_symmetries()
         )
+
+
+def test_symmetries_of_a_skew_assumption_on_a_diagonal():
+    # the skew components of two cells in different rows and columns, which a
+    # symmetry that swaps them must count as sum components on the image
+    tiling = Tiling(
+        obstructions=(
+            GriddedPerm((0, 1, 2), ((0, 0), (0, 0), (0, 0))),
+            GriddedPerm((1, 0), ((1, 1), (1, 1))),
+        ),
+        assumptions=(
+            SkewComponentAssumption(
+                [GriddedPerm.point_perm((0, 0)), GriddedPerm.point_perm((1, 1))]
+            ),
+        ),
+    )
+    for symmetry, swaps in SYMMETRIES:
+        image = getattr(tiling, symmetry)()
+        expected = SumComponentAssumption if swaps else SkewComponentAssumption
+        assert [type(ass) for ass in image.assumptions] == [expected]
+        assert parameter_distributions(image, 5) == parameter_distributions(tiling, 5)
+
+
+def test_symmetries_of_an_unsimplified_tiling():
+    # _transform maps each gridded perm and does nothing more: it does not
+    # simplify (012 is redundant beside 01), derive empty cells (the point in
+    # (0, 0) and the two crossing obstructions leave (1, 0) empty) or remove
+    # the column that would then be empty
+    tiling = Tiling(
+        obstructions=(
+            GriddedPerm((0, 1), ((0, 0), (0, 0))),
+            GriddedPerm((0, 1, 2), ((0, 0), (0, 0), (0, 0))),
+            GriddedPerm((0, 1), ((0, 0), (1, 0))),
+            GriddedPerm((1, 0), ((0, 0), (1, 0))),
+        ),
+        requirements=((GriddedPerm((0,), ((0, 0),)),),),
+        remove_empty_rows_and_cols=False,
+        derive_empty=False,
+        simplify=False,
+    )
+    for symmetry, inverse in (
+        ("reverse", "reverse"),
+        ("complement", "complement"),
+        ("inverse", "inverse"),
+        ("antidiagonal", "antidiagonal"),
+        ("rotate90", "rotate270"),
+        ("rotate180", "rotate180"),
+        ("rotate270", "rotate90"),
+    ):
+        image = getattr(tiling, symmetry)()
+        assert len(image.obstructions) == len(tiling.obstructions)
+        assert image.dimensions == (
+            tiling.dimensions
+            if symmetry in ("reverse", "complement", "rotate180")
+            else tiling.dimensions[::-1]
+        )
+        assert getattr(image, inverse)() == tiling
+
+
+def test_reverse_with_regions():
+    tiling = Tiling(
+        obstructions=(
+            GriddedPerm((0, 1), ((0, 0), (0, 0))),
+            GriddedPerm((1, 0), ((1, 0), (1, 0))),
+        )
+    )
+    assert tiling.reverse(regions=True) == (
+        [tiling.reverse()],
+        [{(0, 0): frozenset([(1, 0)]), (1, 0): frozenset([(0, 0)])}],
+    )
 
 
 def test_is_empty(compresstil, empty_tiling, finite_tiling):
