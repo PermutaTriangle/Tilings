@@ -12,6 +12,9 @@ Cell = Tuple[int, int]
 GPTuple = Tuple[GriddedPerm, ...]
 Reqs = Tuple[GPTuple, ...]
 WorkPackets = Tuple[GriddedPerm, GPTuple, Cell]
+# A packet made under such a key: its flag, and its parent's minimum indices, the
+# cell and the index of the point inserted, from which its minimum indices follow.
+MadePacket = Tuple[bool, Dict[Cell, int], Cell, int]
 
 
 class QueuePacket:
@@ -450,6 +453,37 @@ class MinimalGriddedPerms:
             """Return True if a subgridded perm was yielded."""
             return gp.contains(*yielded)
 
+        def next_mindices(
+            mindices: Dict[Cell, int], cell: Cell, idx: int
+        ) -> Dict[Cell, int]:
+            """Return the minimum indices after a point is inserted at idx in cell."""
+            following = {
+                c: i if i <= idx else i + 1 for c, i in mindices.items() if c != cell
+            }
+            following[cell] = idx + 1
+            return following
+
+        def already_made(key: WorkPackets, made: MadePacket) -> bool:
+            """Return True if a packet identical to the one made was made before.
+
+            Otherwise keep it under its key. A packet's work depends on all of
+            it, its flag and minimum indices too, so those of the packets made
+            under one key, the same gridded perm, goal and last cell, are
+            compared when such a packet comes again."""
+            earlier = work_packets_done.get(key)
+            if earlier is None:
+                work_packets_done[key] = [made]
+                return False
+            localised, mindices, cell, idx = made
+            following = next_mindices(mindices, cell, idx)
+            if any(
+                other[0] == localised and next_mindices(*other[1:]) == following
+                for other in earlier
+            ):
+                return True
+            earlier.append(made)
+            return False
+
         def _process_work_packet(
             qpacket: QueuePacket, queue: List[QueuePacket]
         ) -> Iterator[GriddedPerm]:
@@ -466,11 +500,13 @@ class MinimalGriddedPerms:
                     qpacket.gp, cell, qpacket.mindices.get(cell, 0)
                 ):
                     # The work_packets_done is used to ensure the same
-                    # task is not processed twice.
-                    key = (nextgp, qpacket.gps, next_cell)
-                    if key in work_packets_done:
+                    # task is not processed twice: a packet is skipped only
+                    # when an identical one was made before.
+                    if already_made(
+                        (nextgp, qpacket.gps, next_cell),
+                        (localised, qpacket.mindices, cell, idx),
+                    ):
                         continue
-                    work_packets_done.add(key)
                     # Only work with gridded permutations avoiding the
                     # obstructions, and those which we haven't yielded a
                     # subgridded permutation.
@@ -491,15 +527,8 @@ class MinimalGriddedPerms:
                     elif (
                         max_length_to_build is None or len(nextgp) < max_length_to_build
                     ):
-                        # Update the minimum index that we inserted a
-                        # a point into each cell.
-                        next_mindices = {
-                            c: i if i <= idx else i + 1
-                            for c, i in qpacket.mindices.items()
-                            if c != cell
-                        }
-                        next_mindices[cell] = idx + 1
-                        # Add the work to the queue
+                        # Add the work to the queue, with the minimum index
+                        # that we inserted a point into each cell.
                         heappush(
                             queue,
                             QueuePacket(
@@ -507,11 +536,11 @@ class MinimalGriddedPerms:
                                 qpacket.gps,
                                 next_cell,
                                 localised,
-                                next_mindices,
+                                next_mindices(qpacket.mindices, cell, idx),
                             ),
                         )
 
-        work_packets_done: Set[WorkPackets] = set()
+        work_packets_done: Dict[WorkPackets, List[MadePacket]] = {}
         curr_len = -1
         while queue:
             # take the next gridded permutation of the queue, together with the

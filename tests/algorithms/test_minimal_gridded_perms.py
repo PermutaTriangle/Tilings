@@ -339,3 +339,50 @@ def test_order():
         GriddedPerm(Perm([3, 1, 0, 2]), [(1, 2), (2, 1), (2, 1), (2, 1)]),
         GriddedPerm(Perm([1, 3, 2, 4, 0]), [(1, 2), (2, 3), (2, 3), (2, 3), (2, 1)]),
     ]
+
+
+def test_order_of_requirement_lists():
+    """
+    Each order of the lists finds the gridded perm. The tiling is a row of two
+    cells, a and b, whose only gridded perm is 516374280 with its first five
+    points in a: its obstructions are the gridded perms that 516374280 does not
+    contain but whose every one-point deletion it does.
+    """
+    a, b = (0, 0), (1, 0)
+    target = GriddedPerm((5, 1, 6, 3, 7, 4, 2, 8, 0), (a,) * 5 + (b,) * 4)
+    contained = {
+        target.get_gridded_perm_at_indices(
+            [i for i in range(len(target)) if mask >> i & 1]
+        )
+        for mask in range(2 ** len(target))
+    }
+    obstructions = set()
+    for gp in contained:
+        for index in range(len(gp) + 1):
+            for cell in (a, b):
+                if any(c > cell for c in gp.pos[:index]) or any(
+                    c < cell for c in gp.pos[index:]
+                ):
+                    continue
+                for value in range(len(gp) + 1):
+                    bigger = gp.insert_specific_point(cell, index, value)
+                    if bigger not in contained and all(
+                        bigger.remove_point(i) in contained for i in range(len(bigger))
+                    ):
+                        obstructions.add(bigger)
+    lists = (
+        (GriddedPerm((1, 2, 0), (a, b, b)),),
+        (GriddedPerm((2, 1, 0), (b, b, b)),),
+        (GriddedPerm((1, 0, 2), (a, a, b)),),
+        (GriddedPerm((2, 0, 1), (a, a, a)),),
+        (GriddedPerm((0, 2, 1), (a, a, a)),),
+        (GriddedPerm((0, 1, 2), (a, a, a)),),
+    )
+    # An order that begins with 120 in a, b, b missed it: a packet was skipped
+    # when one with the same gridded perm, goal and last cell came before it,
+    # whatever its minimum indices.
+    for order in (lists, lists[1:] + lists[:1], tuple(reversed(lists))):
+        mgps = MinimalGriddedPerms(tuple(sorted(obstructions)), order)
+        assert list(mgps.minimal_gridded_perms()) == [target]
+        mgps = MinimalGriddedPerms(tuple(sorted(obstructions)), order)
+        assert list(mgps.minimal_gridded_perms(yield_non_minimal=True)) == [target]

@@ -22,6 +22,11 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 - A `Tiling` no longer drops two requirement lists that imply each other, such
   as `[12]` and `[12, 123]`: `GriddedPermReduction.remove_redundant` tests each
   list against the lists it kept before it, so one of the two stays.
+- `MinimalGriddedPerms` finds every minimal gridded perm whatever the order of its
+  requirement lists. It skipped a work packet when one with the same gridded
+  perm, goal and last cell came before it, whatever its minimum indices and its
+  flag, so some orders found nothing. A packet is now skipped only when an
+  identical one came before it.
 
 ## [4.1.0] - 2026-01-15
 ### Changed
