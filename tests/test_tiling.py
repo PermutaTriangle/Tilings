@@ -2800,8 +2800,10 @@ def test_column_and_row_maps_of_component_assumptions(
         with pytest.raises(InvalidOperationError):
             getattr(tiling, method)(argument)
         # neither class counts the components on the image
-        for swap in (False, True):
-            image = tiling._transform(None, gp_map, swap_components=swap)
+        for new_class in (component, SWAPPED[component]):
+            image = tiling._transform(
+                None, gp_map, assumption_class=lambda _, new_class=new_class: new_class
+            )
             assert not carries(tiling, image, gp_map)
     else:
         image = getattr(tiling, method)(argument)
@@ -2927,6 +2929,38 @@ def test_generate_known_equinumerous_tilings_keeps_the_values(assumption, member
     assert member(tiling) in family
     expected = parameter_distributions(tiling, 5)
     assert all(parameter_distributions(t, 5) == expected for t in family)
+
+
+def test_generate_known_equinumerous_tilings_keeps_a_gridded_perm_in_a_cell():
+    # a tracked gridded perm with all its points in cell (0, 0) occurs as often
+    # in the image of a map of the cell, so the family keeps those maps
+    tiling = Tiling(
+        obstructions=(
+            GriddedPerm((0, 2, 1), ((0, 0), (0, 0), (0, 0))),
+            GriddedPerm((1, 2, 0), ((0, 0), (0, 0), (0, 0))),
+            GriddedPerm((1, 0), ((1, 0), (1, 0))),
+        ),
+        assumptions=(TrackingAssumption([GriddedPerm((0, 1), ((0, 0), (0, 0)))]),),
+    )
+    family = tiling.generate_known_equinumerous_tilings()
+    assert rotate_cell((0, 0))(tiling) in family
+    expected = parameter_distributions(tiling, 5)
+    assert all(parameter_distributions(t, 5) == expected for t in family)
+
+
+def test_images_carried_skips_only_the_maps_that_raise():
+    tiling = Tiling(
+        obstructions=(
+            GriddedPerm((0, 1), ((0, 0), (0, 0))),
+            GriddedPerm((1, 0), ((1, 0), (1, 0))),
+            GriddedPerm((0, 1, 2), ((2, 0), (2, 0), (2, 0))),
+        ),
+        assumptions=(SumComponentAssumption.from_cells([(0, 0), (1, 0)]),),
+    )
+    # column_reverse(0) and column_reverse(1) raise; column_reverse(2) does not
+    assert list(Tiling._images_carried(tiling.column_reverse, range(3))) == [
+        tiling.column_reverse(2)
+    ]
 
 
 def test_contains_all_patterns_locally_for_crossing():

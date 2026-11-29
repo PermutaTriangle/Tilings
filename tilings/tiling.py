@@ -16,7 +16,7 @@ from typing import (
     Optional,
     Set,
     Tuple,
-    Union,
+    Type,
 )
 
 import sympy
@@ -348,11 +348,12 @@ class Tiling(CombinatorialClass):
         """Return the tilings that known maps take this one to, which count alike.
 
         The maps are the symmetries, the reverse of a column, the permutations of
-        the columns, and the symmetries of the points of a cell where the
-        obstructions and requirements allow them. Each takes the gridded perms of a
-        tiling one to one to those of its image, keeping their sizes and the values
-        of the assumptions, so the tilings have the same counts and the same
-        distribution of the values. A map that would change a value is left out.
+        the columns, and the symmetries of the points of a cell alone in its
+        column, where its crossing obstructions and requirements allow them. Each
+        takes the gridded perms of a tiling one to one to those of its image,
+        keeping their sizes and the values of the assumptions, so the tilings have
+        the same counts and the same distribution of the values. A map that would
+        change a value is left out.
 
         Examples:
             >>> family = Tiling.from_string("123").add_assumption(
@@ -403,6 +404,8 @@ class Tiling(CombinatorialClass):
     ) -> Iterator["Tiling"]:
         # A gridded perm of a tracking assumption with two or more points in the
         # cell and some outside it may occur another number of times in the image.
+        # One with one point in it occurs as often, as the cell, alone in its
+        # column, keeps the positions and values of its points.
         if any(
             1 < sum(1 for other in gp.pos if other == cell) < len(gp)
             for assumption in tiling.assumptions
@@ -433,12 +436,13 @@ class Tiling(CombinatorialClass):
             ...     [
             ...         GriddedPerm((0, 1), ((0, 0), (0, 0))),
             ...         GriddedPerm((1, 0), ((1, 0), (1, 0))),
+            ...         GriddedPerm((0, 1, 2), ((2, 0), (2, 0), (2, 0))),
             ...     ],
             ...     assumptions=[SumComponentAssumption.from_cells([(0, 0), (1, 0)])],
             ... )
-            >>> images = Tiling._images_carried(tiling.column_reverse, range(2))
-            >>> list(images)
-            []
+            >>> images = Tiling._images_carried(tiling.column_reverse, range(3))
+            >>> list(images) == [tiling.column_reverse(2)]
+            True
         """
         for argument in arguments:
             try:
@@ -954,16 +958,18 @@ class Tiling(CombinatorialClass):
         self,
         transf,
         gptransf: Callable[[GriddedPerm], GriddedPerm],
-        swap_components: Union[bool, Callable[[TrackingAssumption], bool]] = False,
+        assumption_class: Optional[
+            Callable[[TrackingAssumption], Type[TrackingAssumption]]
+        ] = None,
     ) -> "Tiling":
         """Return the tiling with each of its gridded perms mapped by gptransf.
 
         The obstructions, the requirements and the assumptions are mapped; transf,
-        the map of cells, is not used. With swap_components, a sum component
-        assumption becomes a skew component assumption and a skew one a sum one,
-        as a symmetry that turns sum components into skew components needs.
-        swap_components may also be a function that says it for each assumption,
-        raising InvalidOperationError for one the map cannot carry.
+        the map of cells, is not used. assumption_class gives the class each
+        assumption takes on the image, as swapped_component_class does for a
+        symmetry that turns sum components into skew ones, and raises
+        InvalidOperationError for one the map cannot carry. Without it, each
+        assumption keeps its class.
 
         Examples:
             >>> tiling = Tiling.from_string("123").add_assumption(
@@ -976,13 +982,10 @@ class Tiling(CombinatorialClass):
         """
 
         def transformed(assumption: TrackingAssumption) -> TrackingAssumption:
-            swap = (
-                swap_components(assumption)
-                if callable(swap_components)
-                else swap_components
-            )
             new_class = (
-                swapped_component_class(assumption) if swap else assumption.__class__
+                assumption.__class__
+                if assumption_class is None
+                else assumption_class(assumption)
             )
             return new_class(gptransf(gp) for gp in assumption.gps)
 
@@ -1008,7 +1011,9 @@ class Tiling(CombinatorialClass):
             return (self.dimensions[0] - cell[0] - 1, cell[1])
 
         reversed_tiling = self._transform(
-            reverse_cell, lambda gp: gp.reverse(reverse_cell), swap_components=True
+            reverse_cell,
+            lambda gp: gp.reverse(reverse_cell),
+            assumption_class=swapped_component_class,
         )
         if not regions:
             return reversed_tiling
@@ -1026,7 +1031,7 @@ class Tiling(CombinatorialClass):
         return self._transform(
             complement_cell,
             lambda gp: gp.complement(complement_cell),
-            swap_components=True,
+            assumption_class=swapped_component_class,
         )
 
     def inverse(self) -> "Tiling":
@@ -1056,7 +1061,7 @@ class Tiling(CombinatorialClass):
         return self._transform(
             rotate270_cell,
             lambda gp: gp.rotate270(rotate270_cell),
-            swap_components=True,
+            assumption_class=swapped_component_class,
         )
 
     def rotate180(self) -> "Tiling":
@@ -1074,7 +1079,9 @@ class Tiling(CombinatorialClass):
             return (cell[1], self.dimensions[0] - cell[0] - 1)
 
         return self._transform(
-            rotate90_cell, lambda gp: gp.rotate90(rotate90_cell), swap_components=True
+            rotate90_cell,
+            lambda gp: gp.rotate90(rotate90_cell),
+            assumption_class=swapped_component_class,
         )
 
     def all_symmetries(self) -> Set["Tiling"]:
@@ -1090,29 +1097,29 @@ class Tiling(CombinatorialClass):
         return symmetries
 
     @staticmethod
-    def _component_swap(
+    def _class_where_changed(
         assumption: TrackingAssumption,
         changed: Callable[[Cell], bool],
         swaps: bool = True,
-    ) -> bool:
-        """Return whether a map of the points in some cells swaps the assumption's
-        class between sum and skew.
+    ) -> Type[TrackingAssumption]:
+        """Return the class an assumption takes under a map of the points of some
+        cells.
 
-        The map changes the points in the cells where changed holds, and swaps says
+        The map changes the points of the cells where changed holds, and swaps says
         whether it turns their sum components into skew ones, as reversing or
-        complementing them does. A component assumption swaps if all its cells are
-        changed and swaps holds; any other assumption keeps its class. Raises
-        InvalidOperationError for a component assumption with some cells changed
-        and some not, as in general neither class counts its components on the
-        image.
+        complementing them does. A component assumption with all its cells changed
+        takes the other of the two classes if swaps holds; one with none changed,
+        and any other assumption, keep their class. Raises InvalidOperationError for
+        a component assumption with some cells changed and some not, as in general
+        neither class counts its components on the image.
 
         Examples:
             >>> assumption = SumComponentAssumption.from_cells([(0, 0), (0, 1)])
-            >>> Tiling._component_swap(assumption, lambda cell: cell[0] == 0)
-            True
-            >>> Tiling._component_swap(assumption, lambda cell: cell[0] == 1)
-            False
-            >>> Tiling._component_swap(assumption, lambda cell: cell == (0, 0))
+            >>> Tiling._class_where_changed(assumption, lambda c: c[0] == 0).__name__
+            'SkewComponentAssumption'
+            >>> Tiling._class_where_changed(assumption, lambda c: c[0] == 1).__name__
+            'SumComponentAssumption'
+            >>> Tiling._class_where_changed(assumption, lambda c: c == (0, 0))
             Traceback (most recent call last):
             ...
             tilings.exception.InvalidOperationError: cannot carry the component
@@ -1120,24 +1127,26 @@ class Tiling(CombinatorialClass):
             not the others
         """
         if not isinstance(assumption, ComponentAssumption):
-            return False
+            return assumption.__class__
         cells_changed = [changed(cell) for cell in assumption.cells]
         if all(cells_changed):
-            return swaps
+            return (
+                swapped_component_class(assumption) if swaps else assumption.__class__
+            )
         if any(cells_changed):
             raise InvalidOperationError(
                 "cannot carry the component assumption on cells "
                 f"{sorted(assumption.cells)}: the map changes some of them and not "
                 "the others"
             )
-        return False
+        return assumption.__class__
 
     @staticmethod
-    def _swap_when_permuted(
+    def _class_when_permuted(
         assumption: TrackingAssumption, line: Callable[[Cell], int], perm: Perm
-    ) -> bool:
-        """Return whether permuting the columns, or the rows, swaps the
-        assumption's class between sum and skew: never.
+    ) -> Type[TrackingAssumption]:
+        """Return the class an assumption takes when the columns, or the rows, are
+        permuted: its own.
 
         line gives a cell's column, or its row, and the permutation puts line
         perm[i] at i. It moves each line whole, so a component assumption whose
@@ -1147,9 +1156,10 @@ class Tiling(CombinatorialClass):
 
         Examples:
             >>> assumption = SkewComponentAssumption.from_cells([(0, 0), (1, 0)])
-            >>> Tiling._swap_when_permuted(assumption, lambda c: c[0], Perm((0, 2, 1)))
-            False
-            >>> Tiling._swap_when_permuted(assumption, lambda c: c[0], Perm((1, 0, 2)))
+            >>> kept, reordered = Perm((0, 2, 1)), Perm((1, 0, 2))
+            >>> Tiling._class_when_permuted(assumption, lambda c: c[0], kept).__name__
+            'SkewComponentAssumption'
+            >>> Tiling._class_when_permuted(assumption, lambda c: c[0], reordered)
             Traceback (most recent call last):
             ...
             tilings.exception.InvalidOperationError: cannot carry the component
@@ -1165,7 +1175,7 @@ class Tiling(CombinatorialClass):
                     f"{sorted(assumption.cells)}: the map puts its columns or rows "
                     "in another order"
                 )
-        return False
+        return assumption.__class__
 
     def column_reverse(self, column: int) -> "Tiling":
         """Return the tiling with the points of a column in reverse order.
@@ -1187,7 +1197,7 @@ class Tiling(CombinatorialClass):
         return self._transform(
             lambda _c: _c,
             lambda gp: gp.column_reverse(column),
-            swap_components=lambda assumption: Tiling._component_swap(
+            assumption_class=lambda assumption: Tiling._class_where_changed(
                 assumption, lambda cell: cell[0] == column
             ),
         )
@@ -1212,7 +1222,7 @@ class Tiling(CombinatorialClass):
         return self._transform(
             lambda _c: _c,
             lambda gp: gp.row_complement(row),
-            swap_components=lambda assumption: Tiling._component_swap(
+            assumption_class=lambda assumption: Tiling._class_where_changed(
                 assumption, lambda cell: cell[1] == row
             ),
         )
@@ -1240,7 +1250,7 @@ class Tiling(CombinatorialClass):
         return self._transform(
             lambda _c: _c,
             lambda gp: gp.permute_columns(perm),
-            swap_components=lambda assumption: Tiling._swap_when_permuted(
+            assumption_class=lambda assumption: Tiling._class_when_permuted(
                 assumption, lambda cell: cell[0], perm
             ),
         )
@@ -1268,7 +1278,7 @@ class Tiling(CombinatorialClass):
         return self._transform(
             lambda _c: _c,
             lambda gp: gp.permute_rows(perm),
-            swap_components=lambda assumption: Tiling._swap_when_permuted(
+            assumption_class=lambda assumption: Tiling._class_when_permuted(
                 assumption, lambda cell: cell[1], perm
             ),
         )
@@ -1284,7 +1294,8 @@ class Tiling(CombinatorialClass):
         A component assumption on the cell alone swaps between sum and skew if the
         map takes 01 to 10, as the symmetries that turn sum components into skew
         ones do. Raises InvalidOperationError for a component assumption on the
-        cell and other cells. Whether the new tiling counts what this one does
+        cell and other cells. The map is asked what it does to 01 only for a
+        component assumption. Whether the new tiling counts what this one does
         depends on the map and the cell, as generate_known_equinumerous_tilings
         checks.
 
@@ -1295,13 +1306,22 @@ class Tiling(CombinatorialClass):
             >>> tiling.apply_perm_map_to_cell(Perm.rotate, (0, 0)) == tiling.rotate90()
             True
         """
-        swaps = perm_mapping(Perm((0, 1))) == Perm((1, 0))
+
+        def assumption_class(
+            assumption: TrackingAssumption,
+        ) -> Type[TrackingAssumption]:
+            if not isinstance(assumption, ComponentAssumption):
+                return assumption.__class__
+            return Tiling._class_where_changed(
+                assumption,
+                lambda other: other == cell,
+                swaps=perm_mapping(Perm((0, 1))) == Perm((1, 0)),
+            )
+
         return self._transform(
             lambda _c: _c,
             lambda gp: gp.apply_perm_map_to_cell(perm_mapping, cell),
-            swap_components=lambda assumption: Tiling._component_swap(
-                assumption, lambda other: other == cell, swaps
-            ),
+            assumption_class=assumption_class,
         )
 
     # -------------------------------------------------------------
