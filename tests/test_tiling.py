@@ -8,7 +8,11 @@ import sympy
 from permuta import Perm
 from tilings import GriddedPerm, Tiling
 from tilings.algorithms import Fusion as FusionAlg
-from tilings.assumptions import TrackingAssumption
+from tilings.assumptions import (
+    SkewComponentAssumption,
+    SumComponentAssumption,
+    TrackingAssumption,
+)
 from tilings.exception import InvalidOperationError
 
 
@@ -1224,6 +1228,67 @@ def test_all_symmetries():
     assert len(t.all_symmetries()) == 4
     t = Tiling.from_string("1342")
     assert len(t.all_symmetries()) == 8
+
+
+# The symmetries, and whether each turns sum components into skew components.
+SYMMETRIES = (
+    ("reverse", True),
+    ("complement", True),
+    ("inverse", False),
+    ("antidiagonal", False),
+    ("rotate90", True),
+    ("rotate180", False),
+    ("rotate270", True),
+)
+
+
+def component_tilings():
+    """Av(321) counting its sum components, and a 2x1 tiling counting the sum
+    components of both cells and the points of one."""
+    yield Tiling.from_perms([Perm((2, 1, 0))]).add_assumption(
+        SumComponentAssumption([GriddedPerm.point_perm((0, 0))])
+    )
+    yield Tiling(
+        obstructions=(
+            GriddedPerm((0, 1), ((0, 0), (0, 0))),
+            GriddedPerm((1, 0), ((0, 0), (1, 0))),
+            GriddedPerm((2, 1, 0), ((1, 0), (1, 0), (1, 0))),
+        ),
+        assumptions=(
+            SumComponentAssumption(
+                [GriddedPerm.point_perm((0, 0)), GriddedPerm.point_perm((1, 0))]
+            ),
+            TrackingAssumption([GriddedPerm.point_perm((1, 0))]),
+        ),
+    )
+
+
+def parameter_distributions(tiling, max_length):
+    return [
+        Counter(tiling.get_parameters(gp) for gp in tiling.objects_of_size(n))
+        for n in range(max_length + 1)
+    ]
+
+
+@pytest.mark.parametrize("symmetry, swaps", SYMMETRIES)
+def test_symmetries_of_component_assumptions(symmetry, swaps):
+    for t in component_tilings():
+        image = getattr(t, symmetry)()
+        component_class = SkewComponentAssumption if swaps else SumComponentAssumption
+        assert [type(ass) for ass in image.assumptions] == [
+            component_class if isinstance(ass, SumComponentAssumption) else type(ass)
+            for ass in t.assumptions
+        ]
+        assert parameter_distributions(image, 5) == parameter_distributions(t, 5)
+
+
+def test_all_symmetries_of_component_assumptions():
+    for t in component_tilings():
+        expected = parameter_distributions(t, 5)
+        assert all(
+            parameter_distributions(image, 5) == expected
+            for image in t.all_symmetries()
+        )
 
 
 def test_is_empty(compresstil, empty_tiling, finite_tiling):
