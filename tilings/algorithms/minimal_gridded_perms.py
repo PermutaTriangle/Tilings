@@ -419,12 +419,14 @@ class MinimalGriddedPerms:
     ) -> Dict[Cell, int]:
         """Return the minimum indices after a point is inserted at idx in cell.
 
-        Another cell's minimum index past idx moves on by one, and the cell's own
-        is the index after the point.
+        Another cell's minimum index past idx moves on by one, one at idx or before
+        stays, and the cell's own is the index after the point.
 
         Examples:
             >>> MinimalGriddedPerms._next_mindices({(0, 0): 2, (1, 0): 4}, (0, 0), 3)
             {(1, 0): 5, (0, 0): 4}
+            >>> MinimalGriddedPerms._next_mindices({(0, 0): 2, (1, 0): 3}, (1, 1), 3)
+            {(0, 0): 2, (1, 0): 3, (1, 1): 4}
         """
         following = {
             c: i if i <= idx else i + 1 for c, i in mindices.items() if c != cell
