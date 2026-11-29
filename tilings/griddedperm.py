@@ -486,12 +486,19 @@ class GriddedPerm(CombinatorialObject):
         return type(self)(patt, positions)
 
     def permute_rows(self, perm: Iterable[int]) -> "GriddedPerm":
-        """Given an initial state of rows 12...n, permute them using the provided
-        permutation.
+        """Return the gridded perm with its rows permuted: row perm[i] goes to i.
+
+        The points keep their columns and their order, and the points of a row keep
+        the order of their values. The permutation must have a place for each row
+        of the gridded perm.
+
+        Examples:
+            >>> GriddedPerm((0, 2, 1), ((1, 0), (2, 1), (3, 0))).permute_rows((1, 0))
+            GriddedPerm((1, 0, 2), ((1, 1), (2, 0), (3, 1)))
         """
         if not isinstance(perm, Perm):
             perm = Perm(perm)
-        assert len(perm) > max(x for x, y in self.pos)
+        assert len(perm) > max(y for _, y in self.pos)
         back_map = dict(zip(perm, range(len(perm))))
         positions = [(x, back_map[y]) for x, y in self.pos]
         occ: List[List[int]] = [[] for _ in range(len(perm))]

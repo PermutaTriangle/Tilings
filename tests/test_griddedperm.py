@@ -500,6 +500,19 @@ def test_permute_rows():
     )
 
 
+def test_permute_rows_with_more_columns_than_rows():
+    # the permutation is checked against the rows the gridded perm uses, not its
+    # columns
+    assert GriddedPerm((0, 2, 1), ((1, 0), (2, 1), (3, 0))).permute_rows(
+        (1, 0)
+    ) == GriddedPerm((1, 0, 2), ((1, 1), (2, 0), (3, 1)))
+    assert GriddedPerm((0,), ((5, 0),)).permute_rows((0,)) == GriddedPerm(
+        (0,), ((5, 0),)
+    )
+    with pytest.raises(AssertionError):
+        GriddedPerm((0, 1), ((0, 0), (0, 2))).permute_rows((1, 0))
+
+
 def test_to_jsonable():
     assert GriddedPerm(
         (5, 1, 4, 2, 7, 3, 6, 0),
