@@ -500,6 +500,19 @@ def test_permute_rows():
     )
 
 
+def test_permute_rows_with_a_row_left_empty():
+    # rows 0 and 2 used, row 1 empty: row 2 goes to 0 and row 0 to 2
+    assert GriddedPerm((0, 1), ((0, 0), (4, 2))).permute_rows((2, 1, 0)) == GriddedPerm(
+        (1, 0), ((0, 2), (4, 0))
+    )
+
+
+def test_permute_rows_takes_any_iterable():
+    # the permutation may come as any iterable of ints, a generator too
+    gp = GriddedPerm((0,), ((0, 0),))
+    assert gp.permute_rows(iter([1, 0])) == GriddedPerm((0,), ((0, 1),))
+
+
 def test_permute_rows_with_more_columns_than_rows():
     # the permutation is checked against the rows the gridded perm uses, not its
     # columns
