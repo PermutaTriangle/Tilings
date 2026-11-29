@@ -113,6 +113,10 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   where it came back as another tiling or raised an error. A length below 128
   takes one byte. Bytes written before this change may come back as another
   tiling, or raise an error, so anything that kept them must make them again.
+- `Tiling.reverse`, `complement`, `rotate90` and `rotate270`, and so
+  `all_symmetries`, turn a sum component assumption into a skew component
+  assumption and a skew one into a sum one, as the symmetry strategies do. They
+  kept its class, so its parameter had another distribution on the image.
 
 ### Changed
 

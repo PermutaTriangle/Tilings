@@ -259,3 +259,27 @@ class SkewComponentAssumption(ComponentAssumption):
 
     def __hash__(self) -> int:
         return hash(self.gps)
+
+
+def swapped_component_class(assumption: TrackingAssumption) -> Type[TrackingAssumption]:
+    """Return the class an assumption takes when sums and skews are swapped.
+
+    Under a symmetry that turns sum components into skew components, a sum
+    component assumption becomes a skew component assumption and a skew one a sum
+    one; any other assumption keeps its class. Tiling.reverse, complement,
+    rotate90 and rotate270, and the strategies of those symmetries, use it.
+
+    Examples:
+        >>> point = GriddedPerm.point_perm((0, 0))
+        >>> swapped_component_class(SumComponentAssumption([point])).__name__
+        'SkewComponentAssumption'
+        >>> swapped_component_class(SkewComponentAssumption([point])).__name__
+        'SumComponentAssumption'
+        >>> swapped_component_class(TrackingAssumption([point])).__name__
+        'TrackingAssumption'
+    """
+    if isinstance(assumption, SumComponentAssumption):
+        return SkewComponentAssumption
+    if isinstance(assumption, SkewComponentAssumption):
+        return SumComponentAssumption
+    return assumption.__class__
