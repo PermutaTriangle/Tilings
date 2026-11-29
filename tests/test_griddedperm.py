@@ -535,6 +535,12 @@ def test_permute_the_empty_gridded_perm():
         assert empty.permute_rows(perm) == empty
 
 
+def test_permute_columns_with_a_permutation_too_short():
+    # a point in column 2 needs a permutation of at least three columns
+    with pytest.raises(AssertionError):
+        GriddedPerm((0, 1), ((0, 0), (2, 0))).permute_columns((1, 0))
+
+
 def test_to_jsonable():
     assert GriddedPerm(
         (5, 1, 4, 2, 7, 3, 6, 0),
