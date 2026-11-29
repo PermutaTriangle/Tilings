@@ -367,7 +367,7 @@ class Tiling(CombinatorialClass):
                 rows == 1
                 or all(
                     tiling.is_empty_cell((c, _r))
-                    for _r in chain(range(0, r - 1), range(r + 1, rows))
+                    for _r in chain(range(0, r), range(r + 1, rows))
                 )
             )
         ):
