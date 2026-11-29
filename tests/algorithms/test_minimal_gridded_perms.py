@@ -378,10 +378,16 @@ def test_order_of_requirement_lists():
         (GriddedPerm((0, 2, 1), (a, a, a)),),
         (GriddedPerm((0, 1, 2), (a, a, a)),),
     )
-    # An order that begins with 120 in a, b, b missed it: a packet was skipped
-    # when one with the same gridded perm, goal and last cell came before it,
-    # whatever its minimum indices.
-    for order in (lists, lists[1:] + lists[:1], tuple(reversed(lists))):
+    # Before, the 120 orders that begin with 120 in a, b, b, such as the first two
+    # here, found nothing: a packet was skipped when one with the same gridded
+    # perm, goal and last cell came before it, whatever its minimum indices. The
+    # last two begin otherwise.
+    for order in (
+        lists,
+        lists[:1] + tuple(reversed(lists[1:])),
+        lists[1:] + lists[:1],
+        tuple(reversed(lists)),
+    ):
         mgps = MinimalGriddedPerms(tuple(sorted(obstructions)), order)
         assert list(mgps.minimal_gridded_perms()) == [target]
         mgps = MinimalGriddedPerms(tuple(sorted(obstructions)), order)

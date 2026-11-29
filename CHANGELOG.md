@@ -25,8 +25,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 - `MinimalGriddedPerms` finds every minimal gridded perm whatever the order of its
   requirement lists. It skipped a work packet when one with the same gridded
   perm, goal and last cell came before it, whatever its minimum indices and its
-  flag, so some orders found nothing. A packet is now skipped only when an
-  identical one came before it.
+  flag, so some orders found nothing. Now such a packet, with the same flag too,
+  widens the earlier one's minimum indices, so that it does the work of both.
 
 ## [4.1.0] - 2026-01-15
 ### Changed
