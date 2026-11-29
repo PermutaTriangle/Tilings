@@ -3424,3 +3424,67 @@ def test_generate_known_equinumerous_tilings():
         til.enmerate_gp_up_to(check_up_to) == expected
         for til in t.generate_known_equinumerous_tilings()
     )
+
+
+def test_generate_known_equinumerous_tilings_cell_below():
+    # The cell (1, 1) has the nonempty cell (1, 0) right below it, so it is not
+    # alone in its column, and its cell symmetries are not equinumerous.
+    t = Tiling(
+        obstructions=(
+            GriddedPerm((1, 0), ((1, 1), (1, 1))),
+            GriddedPerm((1, 0, 2), ((0, 1), (1, 0), (1, 1))),
+        )
+    )
+    expected = t.enmerate_gp_up_to(5)
+    assert expected == [1, 3, 10, 38, 166, 842]
+    assert all(
+        til.enmerate_gp_up_to(5) == expected
+        for til in t.generate_known_equinumerous_tilings()
+    )
+
+
+def test_generate_known_equinumerous_tilings_cell_alone_in_its_column():
+    # The cell (1, 1) is alone in its column, and the crossing obstruction has one
+    # of its points, so one step of the method applies the cell's symmetries: it
+    # gives the tilings with the cell (1, 1) rotated.
+    t = Tiling(
+        obstructions=(
+            GriddedPerm((0,), ((1, 0),)),
+            GriddedPerm((0, 1, 2), ((0, 0), (0, 0), (0, 0))),
+            GriddedPerm((1, 0), ((0, 1), (0, 1))),
+            GriddedPerm((0, 2, 1), ((1, 1), (1, 1), (1, 1))),
+            GriddedPerm((0, 1), ((0, 0), (1, 1))),
+        )
+    )
+    step = set(Tiling._equinumerous_transpositions(t))
+    for turns in (1, 2, 3):
+        rotated = t.apply_perm_map_to_cell(
+            lambda perm, turns=turns: perm.rotate(turns), (1, 1)
+        )
+        assert rotated in step
+    expected = t.enmerate_gp_up_to(5)
+    assert all(
+        til.enmerate_gp_up_to(5) == expected
+        for til in t.generate_known_equinumerous_tilings()
+    )
+
+
+def test_generate_known_equinumerous_tilings_three_rows():
+    # The cell (1, 1) has the nonempty cell (1, 0) below it and the empty cell
+    # (1, 2) above it, so it is not alone in its column, though one other row of
+    # its column is empty.
+    t = Tiling(
+        obstructions=(
+            GriddedPerm((1, 0), ((1, 1), (1, 1))),
+            GriddedPerm((1, 0, 2), ((0, 1), (1, 0), (1, 1))),
+            GriddedPerm((0, 1), ((0, 2), (0, 2))),
+            GriddedPerm((0,), ((1, 2),)),
+        )
+    )
+    assert t.dimensions == (2, 3)
+    expected = t.enmerate_gp_up_to(4)
+    assert expected == [1, 4, 15, 61, 279]
+    assert all(
+        til.enmerate_gp_up_to(4) == expected
+        for til in Tiling._equinumerous_transpositions(t)
+    )

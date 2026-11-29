@@ -117,6 +117,9 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   `all_symmetries`, turn a sum component assumption into a skew component
   assumption and a skew one into a sum one, as the symmetry strategies do. They
   kept its class, so its parameter had another distribution on the image.
+- `Tiling.generate_known_equinumerous_tilings` returns only tilings with the same
+  counts. It applied the symmetries of a cell to a cell with a nonempty cell right
+  below it, as its test that the cell is alone in its column skipped that row.
 
 ### Changed
 
