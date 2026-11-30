@@ -27,6 +27,10 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   on a gridded perm in a column at or past the number of rows, so
   `Tiling.permute_rows` failed on most tilings with more columns than rows, and
   it raised a `KeyError` for a gridded perm in a row the permutation lacks.
+- `GriddedPerm.permute_columns` and `permute_rows` take the empty gridded perm
+  to itself, where they raised a `ValueError`, as `max()` had no column or row
+  to take. So `Tiling.permute_columns` and `permute_rows` work on the empty
+  tiling.
 
 ## [4.1.0] - 2026-01-15
 ### Changed
