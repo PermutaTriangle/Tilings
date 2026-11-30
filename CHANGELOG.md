@@ -22,6 +22,11 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 - A `Tiling` no longer drops two requirement lists that imply each other, such
   as `[12]` and `[12, 123]`: `GriddedPermReduction.remove_redundant` tests each
   list against the lists it kept before it, so one of the two stays.
+- `GriddedPerm.permute_rows` checks that the permutation has a place for each
+  row of the gridded perm, where it checked its columns. It failed an assertion
+  on a gridded perm in a column at or past the number of rows, so
+  `Tiling.permute_rows` failed on most tilings with more columns than rows, and
+  it raised a `KeyError` for a gridded perm in a row the permutation lacks.
 
 ## [4.1.0] - 2026-01-15
 ### Changed
