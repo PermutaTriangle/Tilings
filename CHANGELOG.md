@@ -125,6 +125,20 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   perm, goal and last cell came before it, whatever its minimum indices and its
   flag, so some orders found nothing. Now such a packet, with the same flag too,
   widens the earlier one's minimum indices, so that it does the work of both.
+- `Tiling.column_reverse` and `row_complement` turn a sum component assumption
+  with all its cells in the column, or the row, into a skew one, and a skew one
+  into a sum one, and `apply_perm_map_to_cell` does so for one on the cell alone
+  under a map that takes 01 to 10. They kept the class, so its parameter had
+  another distribution on the image.
+- `Tiling.column_reverse`, `row_complement`, `permute_columns`, `permute_rows` and
+  `apply_perm_map_to_cell` raise `InvalidOperationError` for a component
+  assumption with cells both in and out of what they change, or whose columns,
+  or rows, they reorder, as in general neither class then counts its components
+  on the image.
+- `Tiling.generate_known_equinumerous_tilings` keeps the values of the
+  assumptions as well as the counts. It leaves out the maps that raise, and the
+  maps of a cell, alone in its column, where a tracking assumption has a gridded
+  perm with two or more points in the cell and some outside it.
 
 ### Changed
 
