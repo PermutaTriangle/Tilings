@@ -2736,9 +2736,9 @@ def test_apply_perm_map_to_cell():
 
 def carries(tiling, image, gp_map, max_length=5):
     """Whether gp_map takes the gridded perms of the tiling one to one to those of
-    the image, and the value of each assumption of the tiling on each to the value
-    on its image of the image's assumption on the images of the assumption's
-    gridded perms."""
+    the image, and keeps the values: each assumption of the tiling is paired with
+    the image's assumption on the images of its gridded perms, and gives each
+    gridded perm the value its pair gives the image."""
     gps = list(tiling.gridded_perms(max_length))
     # GriddedPerm.permute_columns and permute_rows fail on the empty gridded perm
     mapped = [gp_map(gp) if len(gp) > 0 else gp for gp in gps]
@@ -2987,6 +2987,21 @@ def test_apply_perm_map_to_cell_asks_about_01_only_for_a_component_assumption():
             "apply_perm_map_to_cell",
             (lambda perm: perm.rotate(), (0, 0)),
             ([(0, 0)], [(0, 0), (1, 0)]),
+            None,
+        ),
+        # the same for the permutations, with the other of the two met first
+        (
+            MAPS_TILING,
+            "permute_columns",
+            ((1, 0),),
+            ([(1, 0), (1, 1)], [(0, 0), (1, 0)]),
+            None,
+        ),
+        (
+            MAPS_TILING,
+            "permute_rows",
+            ((1, 0),),
+            ([(0, 0), (1, 0)], [(1, 0), (1, 1)]),
             None,
         ),
     ],
