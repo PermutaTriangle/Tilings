@@ -139,6 +139,11 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   assumptions as well as the counts. It leaves out the maps that raise, and the
   maps of a cell, alone in its column, where a tracking assumption has a gridded
   perm with two or more points in the cell and some outside it.
+- `GriddedPerm.permute_rows` checks that the permutation has a place for each
+  row of the gridded perm, where it checked its columns. It failed an assertion
+  on a gridded perm in a column at or past the number of rows, so
+  `Tiling.permute_rows` failed on most tilings with more columns than rows, and
+  it raised a `KeyError` for a gridded perm in a row the permutation lacks.
 
 ### Changed
 

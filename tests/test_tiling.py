@@ -3230,6 +3230,41 @@ def test_permute_rows():
     )
 
 
+def test_permute_rows_with_more_columns_than_rows():
+    # three columns and two rows, which swap
+    tiling = Tiling(
+        obstructions=(
+            GriddedPerm((0,), ((0, 1),)),
+            GriddedPerm((0,), ((1, 0),)),
+            GriddedPerm((0,), ((2, 1),)),
+            GriddedPerm((1, 0), ((0, 0), (0, 0))),
+            GriddedPerm((0, 1), ((1, 1), (1, 1))),
+            GriddedPerm((1, 0), ((2, 0), (2, 0))),
+            GriddedPerm((0, 1), ((0, 0), (1, 1))),
+            GriddedPerm((0, 1), ((0, 0), (2, 0))),
+        ),
+    )
+    image = tiling.permute_rows((1, 0))
+    assert image == Tiling(
+        obstructions=(
+            GriddedPerm((0,), ((0, 0),)),
+            GriddedPerm((0,), ((1, 1),)),
+            GriddedPerm((0,), ((2, 0),)),
+            GriddedPerm((1, 0), ((0, 1), (0, 1))),
+            GriddedPerm((0, 1), ((1, 0), (1, 0))),
+            GriddedPerm((1, 0), ((2, 1), (2, 1))),
+            GriddedPerm((1, 0), ((0, 1), (1, 0))),
+            GriddedPerm((0, 1), ((0, 1), (2, 1))),
+        ),
+    )
+    # the map is one to one onto the image's gridded perms; permute_rows fails on
+    # the empty gridded perm, which it would leave alone
+    gps = list(tiling.gridded_perms(5))
+    mapped = {gp.permute_rows((1, 0)) if len(gp) > 0 else gp for gp in gps}
+    assert len(mapped) == len(gps)
+    assert mapped == set(image.gridded_perms(5))
+
+
 def test_apply_perm_map_to_cell():
     assert Tiling(
         obstructions=(
