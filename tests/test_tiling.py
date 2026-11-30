@@ -2736,18 +2736,25 @@ def test_apply_perm_map_to_cell():
 
 def carries(tiling, image, gp_map, max_length=5):
     """Whether gp_map takes the gridded perms of the tiling one to one to those of
-    the image, and the value of the tiling's one assumption on each to the value
-    of the image's one assumption on its image."""
-    (assumption,) = tiling.assumptions
-    (image_assumption,) = image.assumptions
+    the image, and the value of each assumption of the tiling on each to the value
+    on its image of the image's assumption on the images of the assumption's
+    gridded perms."""
     gps = list(tiling.gridded_perms(max_length))
     # GriddedPerm.permute_columns and permute_rows fail on the empty gridded perm
     mapped = [gp_map(gp) if len(gp) > 0 else gp for gp in gps]
+    # an assumption with no image raises, so that carries is never False for
+    # want of one
+    images = {frozenset(ass.gps): ass for ass in image.assumptions}
+    assert len(images) == len(tiling.assumptions)
+    pairs = [
+        (ass, images[frozenset(map(gp_map, ass.gps))]) for ass in tiling.assumptions
+    ]
     return (
         len(set(mapped)) == len(gps)
         and set(mapped) == set(image.gridded_perms(max_length))
         and all(
             assumption.get_value(gp) == image_assumption.get_value(new_gp)
+            for assumption, image_assumption in pairs
             for gp, new_gp in zip(gps, mapped)
         )
     )
@@ -2891,6 +2898,119 @@ def test_cell_maps_of_component_assumptions(mapping, swaps, component):
     both = ROW_TILING.add_assumption(component.from_cells([(0, 0), (1, 0)]))
     with pytest.raises(InvalidOperationError):
         both.apply_perm_map_to_cell(mapping, (0, 0))
+
+
+def test_apply_perm_map_to_cell_asks_about_01_only_for_a_component_assumption():
+    # the map is also applied to the obstructions' gridded perms, so the cell
+    # avoids 012, whose subperms the map is not asked about
+    def tiling_with(assumption):
+        return Tiling(
+            obstructions=(
+                GriddedPerm((0, 1, 2), ((0, 0),) * 3),
+                GriddedPerm((0, 1), ((1, 0), (1, 0))),
+            ),
+            assumptions=(assumption,),
+        )
+
+    asked = []
+
+    def mapping(perm):
+        asked.append(perm)
+        return perm
+
+    point = GriddedPerm((0,), ((0, 0),))
+    tiling_with(TrackingAssumption([point])).apply_perm_map_to_cell(mapping, (0, 0))
+    assert Perm((0, 1)) not in asked
+    asked.clear()
+    tiling_with(SumComponentAssumption.from_cells([(0, 0)])).apply_perm_map_to_cell(
+        mapping, (0, 0)
+    )
+    assert Perm((0, 1)) in asked
+
+
+@pytest.mark.parametrize(
+    "tiling, method, arguments, cells, expected",
+    [
+        # the first is swapped and the second kept
+        (
+            MAPS_TILING,
+            "column_reverse",
+            (0,),
+            ([(0, 0), (0, 1)], [(1, 0), (1, 1)]),
+            [SkewComponentAssumption, SumComponentAssumption],
+        ),
+        (
+            MAPS_TILING,
+            "row_complement",
+            (0,),
+            ([(0, 0), (1, 0)], [(0, 1), (1, 1)]),
+            [SkewComponentAssumption, SumComponentAssumption],
+        ),
+        (
+            ROW_TILING,
+            "apply_perm_map_to_cell",
+            (lambda perm: perm.rotate(), (0, 0)),
+            ([(0, 0)], [(1, 0)]),
+            [SkewComponentAssumption, SumComponentAssumption],
+        ),
+        # the first is carried and the second cannot be
+        (
+            MAPS_TILING,
+            "column_reverse",
+            (0,),
+            ([(0, 0), (0, 1)], [(0, 0), (1, 0)]),
+            None,
+        ),
+        (
+            MAPS_TILING,
+            "row_complement",
+            (0,),
+            ([(0, 0), (1, 0)], [(0, 0), (0, 1)]),
+            None,
+        ),
+        (
+            MAPS_TILING,
+            "permute_columns",
+            ((1, 0),),
+            ([(0, 0), (0, 1)], [(0, 0), (1, 0)]),
+            None,
+        ),
+        (
+            MAPS_TILING,
+            "permute_rows",
+            ((1, 0),),
+            ([(0, 0), (1, 0)], [(0, 0), (0, 1)]),
+            None,
+        ),
+        (
+            ROW_TILING,
+            "apply_perm_map_to_cell",
+            (lambda perm: perm.rotate(), (0, 0)),
+            ([(0, 0)], [(0, 0), (1, 0)]),
+            None,
+        ),
+    ],
+)
+def test_maps_of_two_component_assumptions(tiling, method, arguments, cells, expected):
+    # each assumption takes its own class on the image, or makes the map raise;
+    # both are sum components, so that a class found once for the two is wrong for
+    # one of them
+    first, second = (SumComponentAssumption.from_cells(c) for c in cells)
+    tiling = tiling.add_assumptions((first, second))
+
+    def gp_map(gp):
+        return getattr(gp, method)(*arguments)
+
+    if expected is None:
+        with pytest.raises(InvalidOperationError):
+            getattr(tiling, method)(*arguments)
+        return
+    image = getattr(tiling, method)(*arguments)
+    classes = {frozenset(ass.gps): type(ass) for ass in image.assumptions}
+    assert [
+        classes[frozenset(map(gp_map, ass.gps))] for ass in (first, second)
+    ] == expected
+    assert carries(tiling, image, gp_map)
 
 
 def rotate_cell(cell):
