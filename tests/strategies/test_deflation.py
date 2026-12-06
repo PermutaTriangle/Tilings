@@ -1,10 +1,10 @@
 import pytest
 import sympy
 
+from comb_spec_searcher import CombinatorialSpecification
 from permuta import Perm
 from tilings import GriddedPerm, Tiling
 from tilings.assumptions import TrackingAssumption
-from tilings.strategies import InsertionEncodingVerificationStrategy
 from tilings.strategies.deflation import (
     DeflationConstructor,
     DeflationFactory,
@@ -224,32 +224,28 @@ def test_tracked_parameter_may_not_be_a_parents_image():
 
 
 def test_specification_with_deflation_counts():
-    base = (
-        TileScopePack.point_placements()
-        .make_fusion(tracked=True)
-        .add_initial(DeflationFactory(True))
-    )
+    # The deflation at the root, and the specifications that a search finds for
+    # its two children. A search from the root may find one without a deflation.
+    base = TileScopePack.point_placements().make_fusion(tracked=True)
     pack = TileScopePack(
         initial_strats=base.initial_strats,
         inferral_strats=base.inferral_strats,
         expansion_strats=base.expansion_strats,
+        # verifications whose counting is implemented for these tilings
         ver_strats=[
             strategy
             for strategy in base.ver_strats
             if str(strategy) in ("verify atoms", "one by one verification")
         ],
-        name="point placements with deflation",
+        name="point placements, tracked fusion",
     )
     tiling = beside((1, 2, 0), True)
-    spec = TileScope(tiling, pack).auto_search()
-    assert any(
-        isinstance(rule.strategy, DeflationStrategy)
-        for rule in spec.rules_dict.values()
-    )
-    assert not any(
-        isinstance(rule.strategy, InsertionEncodingVerificationStrategy)
-        for rule in spec.rules_dict.values()
-    )
+    rule = DeflationStrategy((0, 0), True)(tiling)
+    rules = [rule]
+    for child in rule.children:
+        rules.extend(TileScope(child, pack).auto_search().rules_dict.values())
+    spec = CombinatorialSpecification(tiling, rules)
+    assert isinstance(spec.rules_dict[tiling].strategy, DeflationStrategy)
     assert [spec.count_objects_of_size(n) for n in range(9)] == [
         sum(tiling.get_terms(n).values()) for n in range(9)
     ]
