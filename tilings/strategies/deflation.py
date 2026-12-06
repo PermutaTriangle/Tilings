@@ -1,63 +1,57 @@
 """The deflation strategy."""
 
-from typing import Callable, Dict, Iterator, List, Optional, Tuple, cast
+from typing import Dict, Iterator, List, Optional, Tuple, cast
 
 import sympy
 
 from comb_spec_searcher import Constructor, Strategy, StrategyFactory
 from comb_spec_searcher.exception import StrategyDoesNotApply
-from comb_spec_searcher.typing import (
-    Parameters,
-    RelianceProfile,
-    SubObjects,
-    SubRecs,
-    SubSamplers,
-    SubTerms,
-    Terms,
-)
 from permuta import Perm
 from tilings import GriddedPerm, Tiling
 from tilings.assumptions import ComponentAssumption, TrackingAssumption
+from tilings.strategies.substitution import SubstitutionConstructor
 
 Cell = Tuple[int, int]
 
 
-class DeflationConstructor(Constructor):
-    def __init__(self, parameter: str):
-        self.parameter = parameter
+class DeflationConstructor(SubstitutionConstructor):
+    """Count a deflation, each point of the deflated cell standing for a component.
 
-    def get_equation(
-        self, lhs_func: sympy.Function, rhs_funcs: Tuple[sympy.Function, ...]
-    ) -> sympy.Eq:
-        raise NotImplementedError
+    The deflated cell is monotone, and each of its points stands for one sum (or
+    skew) component of the parent cell's content: an indecomposable element of the
+    cell's class D. The cell's class is closed under the sum (or skew sum), so
+    its elements are the sums of such components, which 1 - 1/D(x) counts, and
+    each point is set to A(x) = (1 - 1/D(x))/x. The second child is the cell's
+    class, or its nonempty elements when the parent's cell must be nonempty
+    (``positive``), and then D(x) is one more than its generating function.
 
-    def reliance_profile(self, n: int, **parameters: int) -> RelianceProfile:
-        raise NotImplementedError
+    Examples:
+        The sum indecomposable elements of Av(231) of each size from 1 to 5, from
+        its counts of sizes 0 to 5, for the deflation of the Av(231) cell of a
+        tiling whose other cell's points may lie between its components:
 
-    def get_terms(
-        self, parent_terms: Callable[[int], Terms], subterms: SubTerms, n: int
-    ) -> Terms:
-        raise NotImplementedError
+        >>> tiling = Tiling(obstructions=(
+        ...     GriddedPerm((1, 2, 0), ((0, 0),) * 3),
+        ...     GriddedPerm((1, 0), ((1, 0),) * 2),
+        ...     GriddedPerm((2, 0, 1), ((0, 0), (0, 0), (1, 0))),
+        ... ))
+        >>> rule = DeflationStrategy((0, 0), True)(tiling)
+        >>> rule.constructor.series([1, 1, 2, 5, 14, 42])
+        [1, 1, 2, 5, 14]
+    """
 
-    def get_sub_objects(
-        self, subobjs: SubObjects, n: int
-    ) -> Iterator[Tuple[Parameters, Tuple[List[Optional[GriddedPerm]]]]]:
-        raise NotImplementedError
+    def series(self, block_terms: List[int]) -> List[int]:
+        whole = [1] + block_terms[1:]
+        inverse = [1] + [0] * (len(whole) - 1)
+        for degree in range(1, len(whole)):
+            inverse[degree] = -sum(
+                whole[low] * inverse[degree - low] for low in range(1, degree + 1)
+            )
+        return [-coefficient for coefficient in inverse[1:]]
 
-    def random_sample_sub_objects(
-        self,
-        parent_count: int,
-        subsamplers: SubSamplers,
-        subrecs: SubRecs,
-        n: int,
-        **parameters: int,
-    ) -> Tuple[GriddedPerm]:
-        raise NotImplementedError
-
-    def equiv(
-        self, other: "Constructor", data: Optional[object] = None
-    ) -> Tuple[bool, Optional[object]]:
-        raise NotImplementedError
+    def series_function(self, block: sympy.Expr) -> sympy.Expr:
+        whole = block + 1 if self.positive else block
+        return (1 - 1 / whole) / sympy.var("x")
 
 
 class DeflationStrategy(Strategy[Tiling, GriddedPerm]):
@@ -127,18 +121,49 @@ class DeflationStrategy(Strategy[Tiling, GriddedPerm]):
     def constructor(
         self, comb_class: Tiling, children: Optional[Tuple[Tiling, ...]] = None
     ) -> DeflationConstructor:
+        """Return the constructor that counts the deflation.
+
+        It counts a tracked deflation of a cell whose class is closed under the sum
+        (or skew sum), whose only requirement of its own, if any, is to be nonempty,
+        and whose points no assumption of the parent counts. Any other deflation
+        raises NotImplementedError.
+
+        Examples:
+            >>> tiling = Tiling(obstructions=(
+            ...     GriddedPerm((0, 1, 2), ((0, 0),) * 3),
+            ...     GriddedPerm((1, 0), ((1, 0),) * 2),
+            ...     GriddedPerm((0, 2, 1), ((0, 0), (0, 0), (1, 0))),
+            ... ))
+            >>> DeflationStrategy((0, 0), False)(tiling).sanity_check(4)
+            True
+            >>> DeflationStrategy((0, 0), True).constructor(tiling)
+            Traceback (most recent call last):
+            ...
+            NotImplementedError: the cell's class is not closed under the sum
+        """
         if not self.tracked:
             raise NotImplementedError("The deflation strategy was not tracked")
         if children is None:
             children = self.decomposition_function(comb_class)
             if children is None:
                 raise StrategyDoesNotApply("Can't deflate the cell")
-        ass = TrackingAssumption.from_cells([self.cell])
-        child_param = children[0].get_assumption_parameter(ass)
-        gp = GriddedPerm.point_perm(self.cell)
-        if any(gp in assumption.gps for assumption in comb_class.assumptions):
-            raise NotImplementedError
-        return DeflationConstructor(child_param)
+        if not DeflationFactory.closed(comb_class, self.cell, self.sum_deflate):
+            raise NotImplementedError(
+                "the cell's class is not closed under the "
+                + ("sum" if self.sum_deflate else "skew sum")
+            )
+        deflated, block = children
+        if block.requirements not in ((), ((GriddedPerm.point_perm((0, 0)),),)):
+            raise NotImplementedError("the cell has a requirement other than a point")
+        return DeflationConstructor(
+            comb_class,
+            deflated,
+            deflated.get_assumption_parameter(
+                TrackingAssumption.from_cells([self.cell])
+            ),
+            self.extra_parameters(comb_class, children)[0],
+            positive=bool(block.requirements),
+        )
 
     def reverse_constructor(
         self,
@@ -154,12 +179,24 @@ class DeflationStrategy(Strategy[Tiling, GriddedPerm]):
 
     def extra_parameters(
         self, comb_class: Tiling, children: Optional[Tuple[Tiling, ...]] = None
-    ) -> Tuple[Dict[str, str]]:
+    ) -> Tuple[Dict[str, str], ...]:
         if children is None:
             children = self.decomposition_function(comb_class)
             if children is None:
                 raise StrategyDoesNotApply("Strategy does not apply")
-        raise NotImplementedError
+        point = GriddedPerm.point_perm(self.cell)
+        if any(point in assumption.gps for assumption in comb_class.assumptions):
+            raise NotImplementedError("an assumption counts the deflated cell's points")
+        deflated = children[0]
+        return (
+            {
+                comb_class.get_assumption_parameter(
+                    assumption
+                ): deflated.get_assumption_parameter(assumption)
+                for assumption in comb_class.assumptions
+            },
+            {},
+        )
 
     def formal_step(self) -> str:
         return f"deflating cell {self.cell}"
@@ -227,17 +264,50 @@ class DeflationFactory(StrategyFactory[Tiling]):
         for cell in comb_class.active_cells:
             if not self._can_deflate_requirements_and_assumptions(comb_class, cell):
                 continue
-            if self.can_deflate(comb_class, cell, True):
-                yield DeflationStrategy(cell, True, self.tracked)
-            if self.can_deflate(comb_class, cell, False):
-                yield DeflationStrategy(cell, False, self.tracked)
+            if self.tracked and any(
+                GriddedPerm.point_perm(cell) in ass.gps
+                for ass in comb_class.assumptions
+            ):
+                # no deflation of a cell whose points an assumption counts is counted
+                continue
+            for sum_deflate in (True, False):
+                if self.closed(comb_class, cell, sum_deflate) and self.can_deflate(
+                    comb_class, cell, sum_deflate
+                ):
+                    yield DeflationStrategy(cell, sum_deflate, self.tracked)
+
+    @staticmethod
+    def closed(tiling: Tiling, cell: Cell, sum_deflate: bool) -> bool:
+        """Return True if the cell's class is closed under the sum (or skew sum).
+
+        It is when none of the cell's own obstructions is a sum (or skew sum) of
+        smaller permutations. Only then are the class's elements the sums of its
+        indecomposable elements in any number, as a deflation counts them.
+
+        Examples:
+            >>> tiling = Tiling.from_string("012")
+            >>> DeflationFactory.closed(tiling, (0, 0), True)
+            False
+            >>> DeflationFactory.closed(tiling, (0, 0), False)
+            True
+        """
+        return not any(
+            (
+                obstruction.patt.is_sum_decomposable()
+                if sum_deflate
+                else obstruction.patt.is_skew_decomposable()
+            )
+            for obstruction in tiling.obstructions
+            if obstruction.is_single_cell() and obstruction.pos[0] == cell
+        )
 
     @staticmethod
     def _can_deflate_requirements_and_assumptions(tiling: Tiling, cell: Cell) -> bool:
         def can_deflate_req_list(req: Tuple[GriddedPerm, ...]) -> bool:
-            return all(gp.pos[0] == cell and gp.is_single_cell() for gp in req) or all(
-                len(list(gp.points_in_cell(cell))) < 2 for gp in req
-            )
+            if all(gp.pos[0] == cell and gp.is_single_cell() for gp in req):
+                # a requirement of the cell's own may only ask it to be nonempty
+                return req == (GriddedPerm.point_perm(cell),)
+            return all(len(list(gp.points_in_cell(cell))) < 2 for gp in req)
 
         return all(can_deflate_req_list(req) for req in tiling.requirements) and all(
             not isinstance(ass, ComponentAssumption)

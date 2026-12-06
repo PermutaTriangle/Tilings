@@ -1,0 +1,255 @@
+import pytest
+import sympy
+
+from permuta import Perm
+from tilings import GriddedPerm, Tiling
+from tilings.assumptions import TrackingAssumption
+from tilings.strategies import InsertionEncodingVerificationStrategy
+from tilings.strategies.deflation import (
+    DeflationConstructor,
+    DeflationFactory,
+    DeflationStrategy,
+)
+from tilings.strategies.substitution import SubstitutionConstructor
+from tilings.tilescope import TileScope, TileScopePack
+
+# The length 3 patterns, as (pattern, sum_deflate), where the class avoiding the
+# pattern is closed under the sum (sum_deflate) or under the skew sum (not).
+CLOSED = [
+    ((1, 2, 0), True),
+    ((2, 0, 1), True),
+    ((2, 1, 0), True),
+    ((0, 1, 2), False),
+    ((0, 2, 1), False),
+]
+NOT_CLOSED = [
+    ((1, 2, 0), False),
+    ((2, 0, 1), False),
+    ((2, 1, 0), False),
+    ((0, 1, 2), True),
+    ((0, 2, 1), True),
+]
+
+
+def beside(patt, sum_deflate):
+    """The cell (0, 0) avoiding patt, with an increasing cell to its right whose
+    points may lie between its components in value, but within none."""
+    between = (2, 0, 1) if sum_deflate else (0, 2, 1)
+    return Tiling(
+        obstructions=(
+            GriddedPerm(patt, ((0, 0),) * 3),
+            GriddedPerm((1, 0), ((1, 0),) * 2),
+            GriddedPerm(between, ((0, 0), (0, 0), (1, 0))),
+        )
+    )
+
+
+def above():
+    """The cell (0, 0) avoiding 231, with an increasing cell above it whose points
+    may lie between its sum components in position, but within none."""
+    return Tiling(
+        obstructions=(
+            GriddedPerm((1, 2, 0), ((0, 0),) * 3),
+            GriddedPerm((1, 0), ((0, 1),) * 2),
+            GriddedPerm((1, 2, 0), ((0, 0), (0, 1), (0, 0))),
+        )
+    )
+
+
+def offered(tiling, tracked=True):
+    return [repr(strategy) for strategy in DeflationFactory(tracked)(tiling)]
+
+
+@pytest.mark.parametrize("patt, sum_deflate", CLOSED)
+def test_closed_cell_is_offered_and_counts(patt, sum_deflate):
+    tiling = beside(patt, sum_deflate)
+    strategy = DeflationStrategy((0, 0), sum_deflate)
+    assert DeflationFactory.closed(tiling, (0, 0), sum_deflate)
+    assert repr(strategy) in offered(tiling)
+    rule = strategy(tiling)
+    assert isinstance(rule.constructor, DeflationConstructor)
+    for n in range(8):
+        assert rule.sanity_check(n)
+
+
+@pytest.mark.parametrize("patt, sum_deflate", NOT_CLOSED)
+def test_cell_not_closed_is_not_offered(patt, sum_deflate):
+    tiling = beside(patt, sum_deflate)
+    strategy = DeflationStrategy((0, 0), sum_deflate)
+    assert DeflationFactory.can_deflate(tiling, (0, 0), sum_deflate)
+    assert not DeflationFactory.closed(tiling, (0, 0), sum_deflate)
+    assert repr(strategy) not in offered(tiling)
+    assert repr(DeflationStrategy((0, 0), sum_deflate, False)) not in offered(
+        tiling, False
+    )
+    with pytest.raises(NotImplementedError):
+        strategy.constructor(tiling)
+    # counted as if the class were closed, the deflation goes wrong
+    deflated, block = strategy.decomposition_function(tiling)
+    constructor = DeflationConstructor(tiling, deflated, "k_0", {})
+    subterms = (deflated.get_terms, block.get_terms)
+    assert any(
+        constructor.get_terms(tiling.get_terms, subterms, n) != tiling.get_terms(n)
+        for n in range(7)
+    )
+
+
+def test_increasing_cell_is_not_skew_deflated():
+    # develop offered this: the increasing cell deflated to at most one point
+    tiling = Tiling(
+        obstructions=(
+            GriddedPerm((1, 2, 0), ((0, 0),) * 3),
+            GriddedPerm((1, 0), ((1, 0),) * 2),
+            GriddedPerm((0, 1), ((0, 0), (1, 0))),
+        )
+    )
+    assert offered(tiling) == [
+        repr(DeflationStrategy((0, 0), True)),
+    ]
+
+
+def test_column_counts():
+    tiling = above()
+    strategy = DeflationStrategy((0, 0), True)
+    assert repr(strategy) in offered(tiling)
+    rule = strategy(tiling)
+    for n in range(8):
+        assert rule.sanity_check(n)
+
+
+def test_positive_cell_counts():
+    tiling = beside((1, 2, 0), True).add_single_cell_requirement(Perm((0,)), (0, 0))
+    strategy = DeflationStrategy((0, 0), True)
+    assert repr(strategy) in offered(tiling)
+    rule = strategy(tiling)
+    assert rule.constructor.positive
+    for n in range(8):
+        assert rule.sanity_check(n)
+
+
+def test_parameters_pass_through():
+    tiling = beside((1, 2, 0), True).add_assumption(
+        TrackingAssumption.from_cells([(1, 0)])
+    )
+    strategy = DeflationStrategy((0, 0), True)
+    rule = strategy(tiling)
+    deflated = rule.children[0]
+    assert rule.strategy.extra_parameters(tiling, rule.children) == (
+        {
+            "k_0": deflated.get_assumption_parameter(
+                TrackingAssumption.from_cells([(1, 0)])
+            )
+        },
+        {},
+    )
+    for n in range(8):
+        assert rule.sanity_check(n)
+
+
+def test_cell_with_its_own_requirement_is_not_offered():
+    tiling = beside((1, 2, 0), True).add_single_cell_requirement(Perm((0, 1)), (0, 0))
+    assert offered(tiling) == []
+    with pytest.raises(NotImplementedError):
+        DeflationStrategy((0, 0), True).constructor(tiling)
+
+
+def test_counted_cell_is_not_offered_tracked():
+    tiling = beside((1, 2, 0), True).add_assumption(
+        TrackingAssumption.from_cells([(0, 0)])
+    )
+    assert offered(tiling) == []
+    assert offered(tiling, False) == [repr(DeflationStrategy((0, 0), True, False))]
+    with pytest.raises(NotImplementedError):
+        DeflationStrategy((0, 0), True).constructor(tiling)
+
+
+def test_untracked_deflation_does_not_count():
+    with pytest.raises(NotImplementedError):
+        DeflationStrategy((0, 0), True, False).constructor(beside((1, 2, 0), True))
+
+
+def test_equation():
+    x = sympy.var("x")
+    for tiling, positive in (
+        (beside((1, 2, 0), True), False),
+        (
+            beside((1, 2, 0), True).add_single_cell_requirement(Perm((0,)), (0, 0)),
+            True,
+        ),
+    ):
+        rule = DeflationStrategy((0, 0), True)(tiling)
+        deflated, block = rule.children
+        parameter = deflated.extra_parameters[0]
+        functions = {
+            tiling: sympy.Function("F")(x),
+            deflated: sympy.Function("G")(x, sympy.var(parameter)),
+            block: sympy.Function("D")(x),
+        }
+        whole = functions[block] + 1 if positive else functions[block]
+        expected = sympy.Function("G")(x, (1 - 1 / whole) / x)
+        if positive:
+            expected -= sympy.Function("G")(x, 0)
+        assert rule.get_equation(functions.__getitem__) == sympy.Eq(
+            functions[tiling], expected
+        )
+
+
+def test_series_is_the_indecomposables():
+    rule = DeflationStrategy((0, 0), True)(beside((1, 2, 0), True))
+    # Av(231): the sum indecomposables are counted by the Catalan numbers, shifted
+    assert rule.constructor.series([1, 1, 2, 5, 14, 42, 132]) == [1, 1, 2, 5, 14, 42]
+    # the empty class's only element is empty, and it has no indecomposable
+    assert rule.constructor.series([1, 0, 0]) == [0, 0]
+    # a positive cell's class is given without its empty permutation
+    assert rule.constructor.series([0, 1, 2, 5]) == [1, 1, 2]
+    assert rule.constructor.series([1]) == []
+
+
+def test_equiv():
+    first = DeflationStrategy((0, 0), True)(beside((1, 2, 0), True)).constructor
+    second = DeflationStrategy((0, 0), True)(beside((2, 1, 0), True)).constructor
+    positive = DeflationStrategy((0, 0), True)(
+        beside((1, 2, 0), True).add_single_cell_requirement(Perm((0,)), (0, 0))
+    ).constructor
+    assert isinstance(first, SubstitutionConstructor)
+    assert first.equiv(second) == (True, None)
+    assert first.equiv(positive) == (False, None)
+
+
+def test_tracked_parameter_may_not_be_a_parents_image():
+    tiling = beside((1, 2, 0), True)
+    deflated = DeflationStrategy((0, 0), True).decomposition_function(tiling)[0]
+    with pytest.raises(ValueError):
+        DeflationConstructor(tiling, deflated, "k_0", {"k_0": "k_0"})
+
+
+def test_specification_with_deflation_counts():
+    base = (
+        TileScopePack.point_placements()
+        .make_fusion(tracked=True)
+        .add_initial(DeflationFactory(True))
+    )
+    pack = TileScopePack(
+        initial_strats=base.initial_strats,
+        inferral_strats=base.inferral_strats,
+        expansion_strats=base.expansion_strats,
+        ver_strats=[
+            strategy
+            for strategy in base.ver_strats
+            if str(strategy) in ("verify atoms", "one by one verification")
+        ],
+        name="point placements with deflation",
+    )
+    tiling = beside((1, 2, 0), True)
+    spec = TileScope(tiling, pack).auto_search()
+    assert any(
+        isinstance(rule.strategy, DeflationStrategy)
+        for rule in spec.rules_dict.values()
+    )
+    assert not any(
+        isinstance(rule.strategy, InsertionEncodingVerificationStrategy)
+        for rule in spec.rules_dict.values()
+    )
+    assert [spec.count_objects_of_size(n) for n in range(9)] == [
+        sum(tiling.get_terms(n).values()) for n in range(9)
+    ]

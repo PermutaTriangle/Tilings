@@ -15,6 +15,9 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ### Added
 - Required CI coverage for stable PyPy 3.12 alongside PyPy 3.11.
+- `SubstitutionConstructor`, which counts a parent as one child's generating
+  function with a tracked variable set to a power series made from another
+  child's.
 
 ### Fixed
 - Install the dependencies of PyPy's bundled cffi and HPy packages in tox so
@@ -22,6 +25,14 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 - A `Tiling` no longer drops two requirement lists that imply each other, such
   as `[12]` and `[12, 123]`: `GriddedPermReduction.remove_redundant` tests each
   list against the lists it kept before it, so one of the two stays.
+- Deflation rules count: the constructor of `DeflationStrategy`, which raised
+  `NotImplementedError`, sets the deflated cell's variable to (1 - 1/D(x))/x,
+  where D(x) counts the cell's class.
+- `DeflationFactory` offers only deflations that count: of a cell whose class is
+  closed under the sum (or skew sum), and whose only requirement of its own is
+  to be nonempty. It offered others, such as an increasing cell skew deflated to
+  at most one point, whose children do not determine the parent. A tracked
+  factory no longer offers a cell whose points an assumption counts.
 
 ## [4.1.0] - 2026-01-15
 ### Changed
