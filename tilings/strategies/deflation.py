@@ -36,23 +36,23 @@ class DeflationConstructor(SubstitutionConstructor):
         ...     GriddedPerm((2, 0, 1), ((0, 0), (0, 0), (1, 0))),
         ... ))
         >>> rule = DeflationStrategy((0, 0), True)(tiling)
-        >>> rule.constructor.series([1, 1, 2, 5, 14, 42])
+        >>> rule.constructor.series_coefficients([1, 1, 2, 5, 14, 42])
         [1, 1, 2, 5, 14]
     """
 
-    def series(self, block_terms: List[int]) -> List[int]:
-        # D(x)'s constant term is 1, whether or not the block holds the empty
-        # permutation, and the recursion for 1/D(x) reads only D(x)'s other terms,
-        # which are the block's.
-        inverse = [1] + [0] * (len(block_terms) - 1)
-        for degree in range(1, len(block_terms)):
+    def series_coefficients(self, terms: List[int]) -> List[int]:
+        # The terms are the block's. D(x)'s constant term is 1, whether or not the
+        # block holds the empty permutation, and the recursion for 1/D(x) reads only
+        # D(x)'s other terms, which are the block's.
+        inverse = [1] + [0] * (len(terms) - 1)
+        for degree in range(1, len(terms)):
             inverse[degree] = -sum(
-                block_terms[low] * inverse[degree - low] for low in range(1, degree + 1)
+                terms[low] * inverse[degree - low] for low in range(1, degree + 1)
             )
         return [-coefficient for coefficient in inverse[1:]]
 
-    def series_function(self, block: sympy.Expr) -> sympy.Expr:
-        whole = block + 1 if self.positive else block
+    def series_expression(self, function: sympy.Expr) -> sympy.Expr:
+        whole = function + 1 if self.positive else function
         return (1 - 1 / whole) / sympy.var("x")
 
 
@@ -125,10 +125,9 @@ class DeflationStrategy(Strategy[Tiling, GriddedPerm]):
     ) -> DeflationConstructor:
         """Return the constructor that counts the deflation.
 
-        It counts a tracked deflation of a cell whose class is closed under the sum
-        (or skew sum), whose only requirement of its own, if any, is to be nonempty,
-        and whose points no assumption of the parent counts. Any other deflation
-        raises NotImplementedError.
+        It counts a tracked deflation that ``DeflationFactory.refusal`` accepts, as
+        the factory offers only those. Any other deflation raises
+        NotImplementedError, with the refusal's reason.
 
         Examples:
             >>> tiling = Tiling(obstructions=(
@@ -149,14 +148,10 @@ class DeflationStrategy(Strategy[Tiling, GriddedPerm]):
             children = self.decomposition_function(comb_class)
             if children is None:
                 raise StrategyDoesNotApply("Can't deflate the cell")
-        if not DeflationFactory.closed(comb_class, self.cell, self.sum_deflate):
-            raise NotImplementedError(
-                "the cell's class is not closed under the "
-                + ("sum" if self.sum_deflate else "skew sum")
-            )
+        refusal = DeflationFactory.refusal(comb_class, self.cell, self.sum_deflate)
+        if refusal is not None:
+            raise NotImplementedError(refusal)
         deflated, block = children
-        if block.requirements not in ((), ((GriddedPerm.point_perm((0, 0)),),)):
-            raise NotImplementedError("the cell has a requirement other than a point")
         return DeflationConstructor(
             comb_class,
             deflated,
@@ -186,9 +181,8 @@ class DeflationStrategy(Strategy[Tiling, GriddedPerm]):
             children = self.decomposition_function(comb_class)
             if children is None:
                 raise StrategyDoesNotApply("Strategy does not apply")
-        point = GriddedPerm.point_perm(self.cell)
-        if any(point in assumption.gps for assumption in comb_class.assumptions):
-            raise NotImplementedError("an assumption counts the deflated cell's points")
+        if DeflationFactory.counted_by_an_assumption(comb_class, self.cell):
+            raise NotImplementedError("an assumption counts the cell's points")
         deflated = children[0]
         return (
             {
@@ -258,25 +252,93 @@ class DeflationStrategy(Strategy[Tiling, GriddedPerm]):
 
 
 class DeflationFactory(StrategyFactory[Tiling]):
+    """Offer each deflation of a tiling's cells that ``refusal`` accepts.
+
+    A tracked deflation's constructor counts it. An untracked one's raises, so a
+    specification with an untracked deflation cannot be counted.
+    """
+
     def __init__(self, tracked: bool):
         self.tracked = tracked
         super().__init__()
 
     def __call__(self, comb_class: Tiling) -> Iterator[DeflationStrategy]:
         for cell in comb_class.active_cells:
-            if not self._can_deflate_requirements_and_assumptions(comb_class, cell):
-                continue
-            if self.tracked and any(
-                GriddedPerm.point_perm(cell) in ass.gps
-                for ass in comb_class.assumptions
-            ):
-                # no deflation of a cell whose points an assumption counts is counted
+            if self._cell_refusal(comb_class, cell) is not None:
                 continue
             for sum_deflate in (True, False):
-                if self.closed(comb_class, cell, sum_deflate) and self.can_deflate(
-                    comb_class, cell, sum_deflate
-                ):
+                if self._operation_refusal(comb_class, cell, sum_deflate) is None:
                     yield DeflationStrategy(cell, sum_deflate, self.tracked)
+
+    @staticmethod
+    def refusal(tiling: Tiling, cell: Cell, sum_deflate: bool) -> Optional[str]:
+        """Return why a deflation of the cell would not count, or None if it counts.
+
+        It counts, when tracked, if no assumption has a gridded permutation in the
+        cell, no requirement has two points in it, its own requirements ask at most
+        that it be nonempty, its class is closed under the sum (or skew sum), and no
+        point of another cell may lie within one of its components.
+
+        Examples:
+            >>> tiling = Tiling(obstructions=(
+            ...     GriddedPerm((1, 2, 0), ((0, 0),) * 3),
+            ...     GriddedPerm((1, 0), ((1, 0),) * 2),
+            ... ))
+            >>> DeflationFactory.refusal(tiling, (0, 0), True)
+            "a point of another cell may lie within one of the cell's components"
+            >>> tiling = tiling.add_obstruction(
+            ...     Perm((2, 0, 1)), ((0, 0), (0, 0), (1, 0))
+            ... )
+            >>> DeflationFactory.refusal(tiling, (0, 0), True) is None
+            True
+            >>> DeflationFactory.refusal(tiling, (0, 0), False)
+            "the cell's class is not closed under the skew sum"
+        """
+        return DeflationFactory._cell_refusal(
+            tiling, cell
+        ) or DeflationFactory._operation_refusal(tiling, cell, sum_deflate)
+
+    @staticmethod
+    def _cell_refusal(tiling: Tiling, cell: Cell) -> Optional[str]:
+        """The part of the refusal that does not depend on the operation."""
+        if DeflationFactory.counted_by_an_assumption(tiling, cell):
+            return "an assumption counts the cell's points"
+        if not DeflationFactory._can_deflate_requirements_and_assumptions(tiling, cell):
+            return (
+                "a requirement has two points in the cell, or one of its own other "
+                "than a point"
+            )
+        return None
+
+    @staticmethod
+    def _operation_refusal(
+        tiling: Tiling, cell: Cell, sum_deflate: bool
+    ) -> Optional[str]:
+        """The part of the refusal that depends on the operation."""
+        if not DeflationFactory.closed(tiling, cell, sum_deflate):
+            return "the cell's class is not closed under the " + (
+                "sum" if sum_deflate else "skew sum"
+            )
+        if not DeflationFactory.can_deflate(tiling, cell, sum_deflate):
+            return "a point of another cell may lie within one of the cell's components"
+        return None
+
+    @staticmethod
+    def counted_by_an_assumption(tiling: Tiling, cell: Cell) -> bool:
+        """Return True if a gridded permutation of an assumption occupies the cell.
+
+        Examples:
+            >>> tiling = Tiling.from_string("012").add_assumption(
+            ...     TrackingAssumption.from_cells([(0, 0)])
+            ... )
+            >>> DeflationFactory.counted_by_an_assumption(tiling, (0, 0))
+            True
+        """
+        return any(
+            gridded_perm.occupies(cell)
+            for assumption in tiling.assumptions
+            for gridded_perm in assumption.gps
+        )
 
     @staticmethod
     def closed(tiling: Tiling, cell: Cell, sum_deflate: bool) -> bool:

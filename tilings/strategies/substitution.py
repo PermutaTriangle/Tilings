@@ -27,16 +27,20 @@ class SubstitutionConstructor(Constructor[Tiling, GriddedPerm], abc.ABC):
     """Count a parent as its first child with a tracked variable set to a series.
 
     The rule has two children: a tiling whose parameter ``parameter`` counts its
-    tracked points, and a class whose generating function D(x) gives a power
-    series A(x), by the subclass's ``series`` and ``series_function``. The parent's
-    generating function is the first child's with the tracked variable set to
-    A(x), F(x) = G(x, A(x)), so that each tracked point stands for a choice that
+    tracked points, and a class whose generating function gives a power series
+    A(x), by the subclass's ``series_coefficients`` and ``series_expression``. The
+    parent's generating function is the first child's with the tracked variable set
+    to A(x), F(x) = G(x, A(x)), so that each tracked point stands for a choice that
     A(x) counts. With ``positive``, the first child's objects with no tracked point
-    are left out: F(x) = G(x, A(x)) - G(x, 0). The parent's other parameters map
-    to the first child's as ``extra_parameters`` says, as in a Cartesian product.
-    Counting is implemented, and generation and random sampling are not.
+    are left out: F(x) = G(x, A(x)) - G(x, 0). The parent's other parameters map to
+    the first child's as ``extra_parameters`` says, as in a Cartesian product.
+    Counting is implemented; generation, random sampling and the maps a bijection
+    needs are not.
 
     Examples:
+        A deflation's constructor counts the Catalan numbers here, as each point of
+        the deflated cell stands for a sum indecomposable element of Av(231):
+
         >>> from tilings.strategies.deflation import DeflationStrategy
         >>> tiling = Tiling(obstructions=(
         ...     GriddedPerm((1, 2, 0), ((0, 0),) * 3),
@@ -46,8 +50,11 @@ class SubstitutionConstructor(Constructor[Tiling, GriddedPerm], abc.ABC):
         >>> rule = DeflationStrategy((0, 0), True)(tiling)
         >>> isinstance(rule.constructor, SubstitutionConstructor)
         True
-        >>> rule.sanity_check(4)
-        True
+        >>> deflated, block = rule.children
+        >>> subterms = (deflated.get_terms, block.get_terms)
+        >>> [rule.constructor.get_terms(tiling.get_terms, subterms, n)[()]
+        ...  for n in range(7)]
+        [1, 2, 5, 14, 42, 132, 429]
     """
 
     def __init__(
@@ -57,7 +64,7 @@ class SubstitutionConstructor(Constructor[Tiling, GriddedPerm], abc.ABC):
         parameter: str,
         extra_parameters: Dict[str, str],
         positive: bool = False,
-    ):
+    ) -> None:
         if parameter in extra_parameters.values():
             raise ValueError(
                 f"the tracked parameter {parameter} is a parent parameter's image"
@@ -66,17 +73,17 @@ class SubstitutionConstructor(Constructor[Tiling, GriddedPerm], abc.ABC):
         self.extra_parameters = dict(extra_parameters)
         self.positive = positive
         self.tracked_index = child.extra_parameters.index(parameter)
-        # each child parameter, with the parent parameters that map to it
-        self.parent_parameters: Dict[str, List[str]] = defaultdict(list)
+        # the parent parameters that map to each child parameter
+        self.parent_parameters_of: Dict[str, List[str]] = defaultdict(list)
         for parent_parameter, child_parameter in self.extra_parameters.items():
-            self.parent_parameters[child_parameter].append(parent_parameter)
+            self.parent_parameters_of[child_parameter].append(parent_parameter)
         self.child_parameters = child.extra_parameters
         self.children_param_map = self.build_param_map(
             tuple(
                 tuple(
                     map(
                         parent.extra_parameters.index,
-                        self.parent_parameters.get(child_parameter, ()),
+                        self.parent_parameters_of.get(child_parameter, ()),
                     )
                 )
                 for child_parameter in child.extra_parameters
@@ -85,26 +92,31 @@ class SubstitutionConstructor(Constructor[Tiling, GriddedPerm], abc.ABC):
         )
 
     @abc.abstractmethod
-    def series(self, block_terms: List[int]) -> List[int]:
-        """Return the coefficients of A(x) of degree 0 to n - 1.
+    def series_coefficients(self, terms: List[int]) -> List[int]:
+        """Return the list of A(x)'s coefficients of degree 0 to n - 1.
 
-        ``block_terms`` holds D(x)'s coefficients of degree 0 to n. The parent's
-        terms of size n need no more of A(x), since each tracked point is one of
-        the first child's points.
+        ``terms`` holds the second child's coefficients of degree 0 to n. The
+        parent's terms of size n need no more of A(x), since each tracked point is
+        one of the first child's points.
         """
 
     @abc.abstractmethod
-    def series_function(self, block: sympy.Expr) -> sympy.Expr:
-        """Return A(x) as an expression in D(x), which ``block`` is."""
+    def series_expression(self, function: sympy.Expr) -> sympy.Expr:
+        """Return A(x) as an expression in the second child's generating function,
+        ``function``."""
 
     def get_equation(
         self, lhs_func: sympy.Function, rhs_funcs: Tuple[sympy.Function, ...]
     ) -> sympy.Eq:
-        child, block = rhs_funcs
+        """Return the parent's equation: the first child's generating function with
+        its tracked variable set to A(x), less its value at 0 when ``positive``, and
+        each of its other variables set to the product of the parent's variables
+        that map to it."""
+        child, second = rhs_funcs
         renamed = {
             sympy.var(child_parameter): reduce(
                 mul,
-                map(sympy.var, self.parent_parameters.get(child_parameter, ())),
+                map(sympy.var, self.parent_parameters_of.get(child_parameter, ())),
                 sympy.Integer(1),
             )
             for child_parameter in self.child_parameters
@@ -112,7 +124,7 @@ class SubstitutionConstructor(Constructor[Tiling, GriddedPerm], abc.ABC):
         }
         tracked = sympy.var(self.parameter)
         rhs = child.subs(
-            {**renamed, tracked: self.series_function(block)}, simultaneous=True
+            {**renamed, tracked: self.series_expression(second)}, simultaneous=True
         )
         if self.positive:
             rhs -= child.subs({**renamed, tracked: 0}, simultaneous=True)
@@ -129,15 +141,18 @@ class SubstitutionConstructor(Constructor[Tiling, GriddedPerm], abc.ABC):
         A first child's object of size m with j tracked points adds to the parent's
         terms of size n the coefficient of x^(n - m) in A(x)^j.
         """
-        child_terms, block_terms = subterms
-        coefficients = self.series(
-            [sum(block_terms(size).values()) for size in range(n + 1)]
+        first_child_terms, second_child_terms = subterms
+        coefficients = self.series_coefficients(
+            [sum(second_child_terms(size).values()) for size in range(n + 1)]
         )
+        # powers[j] holds A(x)^j's coefficients of degree 0 to n - 1, made as read
         powers: List[List[int]] = [[int(degree == 0) for degree in range(n)]]
 
         def coefficient(tracked: int, degree: int) -> int:
             if tracked == 0:
                 return int(degree == 0)
+            # a tracked point is one of the object's points, so its size m is at
+            # least 1 and the degree n - m at most n - 1
             while len(powers) <= tracked:
                 previous = powers[-1]
                 powers.append(
@@ -153,13 +168,13 @@ class SubstitutionConstructor(Constructor[Tiling, GriddedPerm], abc.ABC):
 
         new_terms: Terms = Counter()
         for size in range(n + 1):
-            for param, value in child_terms(size).items():
-                tracked = param[self.tracked_index]
+            for parameters, value in first_child_terms(size).items():
+                tracked = parameters[self.tracked_index]
                 if self.positive and tracked == 0:
                     continue
                 factor = coefficient(tracked, n - size)
                 if factor:
-                    new_terms[self.children_param_map(param)] += value * factor
+                    new_terms[self.children_param_map(parameters)] += value * factor
         return new_terms
 
     def get_sub_objects(
@@ -180,11 +195,5 @@ class SubstitutionConstructor(Constructor[Tiling, GriddedPerm], abc.ABC):
     def equiv(
         self, other: "Constructor", data: Optional[object] = None
     ) -> Tuple[bool, Optional[object]]:
-        return (
-            isinstance(other, type(self))
-            and self.positive == other.positive
-            and self.extra_params_equiv(
-                (self.extra_parameters,), (other.extra_parameters,)
-            ),
-            None,
-        )
+        # a bijection would need the maps, which raise
+        raise NotImplementedError("Required for bijections")
