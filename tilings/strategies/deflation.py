@@ -41,11 +41,13 @@ class DeflationConstructor(SubstitutionConstructor):
     """
 
     def series(self, block_terms: List[int]) -> List[int]:
-        whole = [1] + block_terms[1:]
-        inverse = [1] + [0] * (len(whole) - 1)
-        for degree in range(1, len(whole)):
+        # D(x)'s constant term is 1, whether or not the block holds the empty
+        # permutation, and the recursion for 1/D(x) reads only D(x)'s other terms,
+        # which are the block's.
+        inverse = [1] + [0] * (len(block_terms) - 1)
+        for degree in range(1, len(block_terms)):
             inverse[degree] = -sum(
-                whole[low] * inverse[degree - low] for low in range(1, degree + 1)
+                block_terms[low] * inverse[degree - low] for low in range(1, degree + 1)
             )
         return [-coefficient for coefficient in inverse[1:]]
 
