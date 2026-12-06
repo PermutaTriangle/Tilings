@@ -79,15 +79,15 @@ def test_closed_cell_is_offered_and_counts(patt, sum_deflate):
 
 
 @pytest.mark.parametrize("patt, sum_deflate", NOT_CLOSED)
-def test_cell_not_closed_is_not_offered(patt, sum_deflate):
+def test_cell_not_closed_is_offered_but_not_counted(patt, sum_deflate):
+    # still a decomposition, reinflated case by case on how the basis splits into
+    # components, which the constructor does not count yet
     tiling = beside(patt, sum_deflate)
     strategy = DeflationStrategy((0, 0), sum_deflate)
     assert DeflationFactory.can_deflate(tiling, (0, 0), sum_deflate)
     assert not DeflationFactory.closed(tiling, (0, 0), sum_deflate)
-    assert repr(strategy) not in offered(tiling)
-    assert repr(DeflationStrategy((0, 0), sum_deflate, False)) not in offered(
-        tiling, False
-    )
+    assert repr(strategy) in offered(tiling)
+    assert repr(DeflationStrategy((0, 0), sum_deflate, False)) in offered(tiling, False)
     operation = "sum" if sum_deflate else "skew sum"
     with pytest.raises(NotImplementedError, match=f"not closed under the {operation}$"):
         strategy.constructor(tiling)
@@ -101,8 +101,9 @@ def test_cell_not_closed_is_not_offered(patt, sum_deflate):
     )
 
 
-def test_increasing_cell_is_not_skew_deflated():
-    # develop offered this: the increasing cell deflated to at most one point
+def test_increasing_cell_is_skew_deflated_but_not_counted():
+    # the increasing cell, all of whose points lie below the Av(231) cell's, skew
+    # deflated to at most one point, the one skew component it holds
     tiling = Tiling(
         obstructions=(
             GriddedPerm((1, 2, 0), ((0, 0),) * 3),
@@ -110,9 +111,17 @@ def test_increasing_cell_is_not_skew_deflated():
             GriddedPerm((0, 1), ((0, 0), (1, 0))),
         )
     )
-    assert offered(tiling) == [
-        repr(DeflationStrategy((0, 0), True)),
-    ]
+    assert sorted(offered(tiling)) == sorted(
+        [
+            repr(DeflationStrategy((0, 0), True)),
+            repr(DeflationStrategy((0, 0), False)),
+            repr(DeflationStrategy((1, 0), False)),
+        ]
+    )
+    assert counts_as_the_tiling_does(tiling, (0, 0), True)
+    for cell in ((0, 0), (1, 0)):
+        with pytest.raises(NotImplementedError, match="not closed under the skew"):
+            DeflationStrategy(cell, False).constructor(tiling)
 
 
 @pytest.mark.parametrize(
@@ -160,19 +169,19 @@ def test_parameters_pass_through():
         assert rule.sanity_check(n)
 
 
-def test_cell_with_its_own_requirement_is_not_offered():
+def test_cell_with_its_own_requirement_is_offered_but_not_counted():
     tiling = beside((1, 2, 0), True).add_single_cell_requirement(Perm((0, 1)), (0, 0))
-    assert offered(tiling) == []
-    with pytest.raises(NotImplementedError):
+    assert offered(tiling) == [repr(DeflationStrategy((0, 0), True))]
+    with pytest.raises(NotImplementedError, match="a requirement of its own"):
         DeflationStrategy((0, 0), True).constructor(tiling)
 
 
-def test_counted_cell_is_not_offered():
+def test_counted_cell_is_offered_but_not_counted():
     tiling = beside((1, 2, 0), True).add_assumption(
         TrackingAssumption.from_cells([(0, 0)])
     )
-    assert offered(tiling) == []
-    assert offered(tiling, False) == []
+    assert offered(tiling) == [repr(DeflationStrategy((0, 0), True))]
+    assert offered(tiling, False) == [repr(DeflationStrategy((0, 0), True, False))]
     with pytest.raises(NotImplementedError, match="an assumption counts"):
         DeflationStrategy((0, 0), True).constructor(tiling)
     # the assumption would pass to the deflated child, whose cell's points are not
@@ -181,13 +190,12 @@ def test_counted_cell_is_not_offered():
         DeflationStrategy((0, 0), True).extra_parameters(tiling)
 
 
-def test_an_assumption_on_patterns_in_the_cell_is_refused():
+def test_an_assumption_on_patterns_in_the_cell_is_not_counted():
     # counting the occurrences of 10 in the cell, not only its points
     tiling = beside((1, 2, 0), True).add_assumption(
         TrackingAssumption([GriddedPerm((1, 0), ((0, 0), (0, 0)))])
     )
-    assert offered(tiling) == []
-    assert offered(tiling, False) == []
+    assert offered(tiling) == [repr(DeflationStrategy((0, 0), True))]
     with pytest.raises(NotImplementedError, match="an assumption counts"):
         DeflationStrategy((0, 0), True).constructor(tiling)
 
@@ -340,7 +348,10 @@ def test_a_class_with_one_decomposable_obstruction_among_others_is_not_closed():
         )
     )
     assert not DeflationFactory.closed(tiling, (0, 0), True)
-    assert offered(tiling) == []
+    # a decomposition, so offered, but not counted
+    assert offered(tiling) == [repr(DeflationStrategy((0, 0), True))]
+    with pytest.raises(NotImplementedError, match="not closed under the sum"):
+        DeflationStrategy((0, 0), True).constructor(tiling)
 
 
 def test_the_constructor_leaves_out_nothing_by_default():

@@ -27,14 +27,13 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   list against the lists it kept before it, so one of the two stays.
 - Deflation rules count: the constructor of `DeflationStrategy`, which raised
   `NotImplementedError`, sets the deflated cell's variable to (1 - 1/D(x))/x,
-  where D(x) counts the cell's class. It raises for a deflation that
-  `DeflationFactory.refusal` (new) refuses.
-- `DeflationFactory` offers only the deflations that `refusal` accepts: of a
-  cell whose class is closed under the sum (or skew sum)
-  (`DeflationFactory.closed`, new), whose only requirement of its own is to be
-  nonempty, and whose points no assumption counts. It offered others, such as
-  an increasing cell skew deflated to at most one point, which the substitution
-  counts wrongly.
+  where D(x) counts the cell's class, when that class is closed under the sum
+  (or skew sum) (`DeflationFactory.closed`, new). A deflation of a class that is
+  not closed is still offered, as a decomposition, and its counting, a case
+  analysis of how the class's basis splits into components, raises
+  `NotImplementedError`.
+- A `DeflationStrategy` no longer decomposes a tiling whose cell
+  `DeflationFactory` would not deflate (`DeflationFactory.deflatable`, new).
 
 ## [4.1.0] - 2026-01-15
 ### Changed
