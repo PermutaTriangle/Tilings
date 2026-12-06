@@ -175,6 +175,10 @@ def test_counted_cell_is_not_offered():
     assert offered(tiling, False) == []
     with pytest.raises(NotImplementedError, match="an assumption counts"):
         DeflationStrategy((0, 0), True).constructor(tiling)
+    # the assumption would pass to the deflated child, whose cell's points are not
+    # the parent's
+    with pytest.raises(NotImplementedError, match="an assumption counts"):
+        DeflationStrategy((0, 0), True).extra_parameters(tiling)
 
 
 def test_an_assumption_on_patterns_in_the_cell_is_refused():
