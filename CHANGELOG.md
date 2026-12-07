@@ -85,6 +85,18 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 - `tilings.hints.follow_hints(pack, basis)`, which adds to a pack the strategies of
   each hint for the class: the rotational cuts, and the extension placement where
   the pack can take it.
+- `SubstitutionConstructor`, which counts a parent as one child's generating
+  function with a tracked variable set to a power series made from another
+  child's.
+- Deflation rules count: the constructor of `DeflationStrategy`, which raised
+  `NotImplementedError`, sets the deflated cell's variable to (1 - 1/D(x))/x,
+  where D(x) counts the cell's class, when that class is closed under the sum
+  (or skew sum) (`DeflationFactory.closed`, new), the cell's own requirement, if
+  any, is to be nonempty, and no assumption has a gridded permutation in the cell
+  (`DeflationFactory.counted_by_an_assumption`, new). A deflation of a class that
+  is not closed is still offered, as a decomposition, and its counting, a case
+  analysis of how the class's basis splits into components, raises
+  `NotImplementedError`.
 
 ### Fixed
 
@@ -191,6 +203,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   encoding, which its pack follows, with their references. It logs and searches
   once for a tiling. Where a pack suits the class, or PermPAL gives it, nothing
   changes.
+- A `DeflationStrategy` no longer decomposes a tiling whose cell
+  `DeflationFactory` would not deflate (`DeflationFactory.deflatable`, new).
 
 ### Removed
 
