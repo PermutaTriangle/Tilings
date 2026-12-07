@@ -5,7 +5,7 @@ from comb_spec_searcher import CombinatorialSpecification
 from comb_spec_searcher.exception import StrategyDoesNotApply
 from permuta import Perm
 from tilings import GriddedPerm, Tiling
-from tilings.assumptions import TrackingAssumption
+from tilings.assumptions import SumComponentAssumption, TrackingAssumption
 from tilings.strategies.deflation import (
     DeflationConstructor,
     DeflationFactory,
@@ -402,11 +402,11 @@ def test_equation_with_a_parameter_passed_through(positive):
 
 
 @pytest.mark.parametrize("refused_by", ["its requirement", "can_deflate"])
-def test_cells_after_a_refused_one_are_offered(refused_by):
+def test_cells_after_a_refused_one_are_offered(refused_by, monkeypatch):
     # two Av(231) cells with an increasing cell between them, none of whose points
     # lies within a sum component of the other two; the middle cell is refused, by
-    # the requirements' check or by can_deflate, and both Pythons iterate the
-    # active cells from it, so a factory that stopped at a refusal would offer none
+    # the requirements' check or by can_deflate, and the factory meets it first, so
+    # a factory that stopped at a refusal would offer none
     tiling = Tiling(
         obstructions=(
             GriddedPerm((1, 2, 0), ((0, 0),) * 3),
@@ -429,8 +429,13 @@ def test_cells_after_a_refused_one_are_offered(refused_by):
         assert DeflationFactory._can_deflate_requirements_and_assumptions(
             tiling, (1, 0)
         )
-    assert next(iter(tiling.active_cells)) == (1, 0)
-    assert sorted(offered(tiling)) == [
+    # the active cells are a frozenset, whose order is no promise, so the factory is
+    # given them as a tuple that puts the refused cell first
+    cells = ((1, 0),) + tuple(sorted(tiling.active_cells - {(1, 0)}))
+    with monkeypatch.context() as patched:
+        patched.setattr(Tiling, "active_cells", property(lambda _: cells))
+        offers = offered(tiling)
+    assert sorted(offers) == [
         repr(DeflationStrategy((0, 0), True)),
         repr(DeflationStrategy((2, 0), True)),
     ]
@@ -545,6 +550,31 @@ OUTSIDE_IN_EACH_BRANCH = [
             ]
         ),
     ),
+    # a descent of two points in the cell and a point of the cell beside it below both,
+    # not between them, so that it keeps nothing apart
+    (
+        (0, 0),
+        Tiling(
+            obstructions=(
+                GriddedPerm((1, 2, 0), ((0, 0),) * 3),
+                GriddedPerm((1, 0), ((1, 0),) * 2),
+                GriddedPerm((2, 1, 0), ((0, 0), (0, 0), (1, 0))),
+            )
+        ),
+    ),
+    # the cell at (1, 1), with a descent of two points in it and a point of the cell to
+    # its left below both, not between them, and a cell in row 0
+    (
+        (1, 1),
+        Tiling(
+            obstructions=(
+                GriddedPerm((1, 2, 0), ((1, 1),) * 3),
+                GriddedPerm((1, 0), ((0, 1),) * 2),
+                GriddedPerm((1, 0), ((2, 0),) * 2),
+                GriddedPerm((0, 2, 1), ((0, 1), (1, 1), (1, 1))),
+            )
+        ),
+    ),
 ]
 
 
@@ -566,5 +596,13 @@ def test_a_tiling_with_an_empty_cell_counts():
             GriddedPerm((0,), ((0, 1),)),
             GriddedPerm((1, 0), ((1, 1),) * 2),
         )
+    )
+    assert counts_as_the_tiling_does(tiling, (0, 0), True)
+
+
+def test_a_component_assumption_on_another_cell_counts():
+    # the deflated child keeps the assumption, as extra_parameters maps it
+    tiling = beside((1, 2, 0), True).add_assumption(
+        SumComponentAssumption.from_cells([(1, 0)])
     )
     assert counts_as_the_tiling_does(tiling, (0, 0), True)

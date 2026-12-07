@@ -392,11 +392,13 @@ class DeflationFactory(StrategyFactory[Tiling]):
 
         It is not when the cell is alone in its row and column, or increasing
         (decreasing for the skew sum), so that its components are single points.
-        Otherwise every other cell of its row and column
-        must be kept apart from the components, by an obstruction of two points,
-        one in each cell, or of three, a descent (or ascent) of the cell with the
-        other cell's point between its two points; any other obstruction with two
-        or more points in the cell and points elsewhere refuses.
+        Otherwise every other cell of its row and column must be kept apart from the
+        components, by an obstruction of two points, one in each cell, or of three,
+        a descent (or ascent) of the cell with the other cell's point between those
+        two points: in value for a cell of the same row, and in position for a cell
+        of the same column. An obstruction with one point in the cell and three or
+        more in all neither keeps a cell apart nor refuses; any other obstruction
+        with two or more points in the cell and points elsewhere refuses.
 
         Examples:
             >>> tiling = Tiling(obstructions=(
