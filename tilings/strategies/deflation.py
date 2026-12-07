@@ -272,7 +272,8 @@ class DeflationStrategy(Strategy[Tiling, GriddedPerm]):
 
 class DeflationFactory(StrategyFactory[Tiling]):
     """Offer every deflation of a tiling's cells that is a decomposition, as
-    ``deflatable`` says.
+    ``deflatable`` says. The factory asks its two checks itself, the
+    requirements' once for each cell and ``can_deflate`` for each operation.
 
     A tracked deflation's constructor counts it when the cell's class is closed
     under the sum (or skew sum), the cell's own requirement, if any, is to be
@@ -286,7 +287,6 @@ class DeflationFactory(StrategyFactory[Tiling]):
         super().__init__()
 
     def __call__(self, comb_class: Tiling) -> Iterator[DeflationStrategy]:
-        # ``deflatable`` for both operations, asking the requirements once a cell
         for cell in comb_class.active_cells:
             if not self._can_deflate_requirements_and_assumptions(comb_class, cell):
                 continue
