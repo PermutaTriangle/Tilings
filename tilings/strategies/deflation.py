@@ -131,12 +131,13 @@ class DeflationStrategy(Strategy[Tiling, GriddedPerm]):
 
         It counts a tracked deflation of a cell whose class is closed under the sum
         (or skew sum), whose only requirement of its own, if any, is to be nonempty,
-        and in which no assumption has a gridded permutation. Every other deflation
-        the factory offers is a decomposition too, but its counting raises
-        NotImplementedError. A class that is not closed is reinflated case by case,
-        on how its basis splits into sum (or skew) components: for Av(123) under
-        the sum, the deflated cell holds no point, one point that stands for a sum
-        indecomposable element of Av(123), or two that stand for elements of Av(12).
+        and which holds no gridded permutation of the tiling's assumptions. Every
+        other deflation the factory offers is a decomposition too, but its counting
+        raises NotImplementedError. A class that is not closed is reinflated case
+        by case, on how its basis splits into sum (or skew) components: for Av(123)
+        under the sum, the deflated cell holds no point, one point that stands for
+        a sum indecomposable element of Av(123), or two that stand for elements of
+        Av(12).
 
         Examples:
             >>> tiling = Tiling(obstructions=(
@@ -144,8 +145,11 @@ class DeflationStrategy(Strategy[Tiling, GriddedPerm]):
             ...     GriddedPerm((1, 0), ((1, 0),) * 2),
             ...     GriddedPerm((0, 1), ((0, 0), (1, 0))),
             ... ))
-            >>> DeflationStrategy((0, 0), False)(tiling).sanity_check(4)
-            True
+            >>> rule = DeflationStrategy((0, 0), False)(tiling)
+            >>> terms = tuple(child.get_terms for child in rule.children)
+            >>> [rule.constructor.get_terms(tiling.get_terms, terms, n)[()]
+            ...  for n in range(5)]
+            [1, 2, 4, 9, 23]
             >>> DeflationStrategy((0, 0), True).constructor(tiling)
             Traceback (most recent call last):
             ...
@@ -193,9 +197,11 @@ class DeflationStrategy(Strategy[Tiling, GriddedPerm]):
         if children is None:
             children = self.decomposition_function(comb_class)
             if children is None:
-                raise StrategyDoesNotApply("Strategy does not apply")
+                raise StrategyDoesNotApply("Can't deflate the cell")
         if DeflationFactory.counted_by_an_assumption(comb_class, self.cell):
-            raise NotImplementedError("an assumption counts the cell's points")
+            raise NotImplementedError(
+                "an assumption has a gridded permutation in the cell"
+            )
         deflated = children[0]
         return (
             {
@@ -280,18 +286,24 @@ class DeflationFactory(StrategyFactory[Tiling]):
         super().__init__()
 
     def __call__(self, comb_class: Tiling) -> Iterator[DeflationStrategy]:
+        # ``deflatable`` for both operations, asking the requirements once a cell
         for cell in comb_class.active_cells:
-            for sum_deflate in (True, False):
-                if self.deflatable(comb_class, cell, sum_deflate):
-                    yield DeflationStrategy(cell, sum_deflate, self.tracked)
+            if not self._can_deflate_requirements_and_assumptions(comb_class, cell):
+                continue
+            if self.can_deflate(comb_class, cell, True):
+                yield DeflationStrategy(cell, True, self.tracked)
+            if self.can_deflate(comb_class, cell, False):
+                yield DeflationStrategy(cell, False, self.tracked)
 
     @staticmethod
     def deflatable(tiling: Tiling, cell: Cell, sum_deflate: bool) -> bool:
         """Return True if deflating the cell is a decomposition of the tiling.
 
         It is when no point of another cell may lie within one of the cell's sum
-        (or skew) components (``can_deflate``), and every requirement, but one of
-        the cell's own, has at most one point in the cell.
+        (or skew) components (``can_deflate``), when every requirement list lies
+        wholly in the cell or has at most one point in the cell in each of its
+        gridded permutations, and when no component assumption counts the cell's
+        point together with points of other cells.
 
         Examples:
             >>> tiling = Tiling(obstructions=(
@@ -313,6 +325,13 @@ class DeflationFactory(StrategyFactory[Tiling]):
     @staticmethod
     def counted_by_an_assumption(tiling: Tiling, cell: Cell) -> bool:
         """Return True if a gridded permutation of an assumption occupies the cell.
+
+        The constructor sets the deflated cell's tracked variable to a series in x
+        alone, so it cannot count an assumption that sees inside the cell's
+        components: one counting the cell's points, or occurrences of a pattern
+        with points in the cell. This is broader than the factory's test, which
+        refuses only a component assumption joining the cell's point to other
+        cells, as a deflation is a decomposition whatever the assumptions count.
 
         Examples:
             >>> tiling = Tiling.from_string("012").add_assumption(
@@ -368,6 +387,28 @@ class DeflationFactory(StrategyFactory[Tiling]):
 
     @staticmethod
     def can_deflate(tiling: Tiling, cell: Cell, sum_deflate: bool) -> bool:
+        """Return True if no point of another cell may lie within one of the cell's
+        sum (or skew) components.
+
+        It is not when the cell is alone in its row and column, or increasing
+        (decreasing for the skew sum), so that its components are single points.
+        Otherwise every other cell of its row and column
+        must be kept apart from the components, by an obstruction of two points,
+        one in each cell, or of three, a descent (or ascent) of the cell with the
+        other cell's point between its two points; any other obstruction with two
+        or more points in the cell and points elsewhere refuses.
+
+        Examples:
+            >>> tiling = Tiling(obstructions=(
+            ...     GriddedPerm((1, 2, 0), ((0, 0),) * 3),
+            ...     GriddedPerm((1, 0), ((1, 0),) * 2),
+            ...     GriddedPerm((2, 0, 1), ((0, 0), (0, 0), (1, 0))),
+            ... ))
+            >>> DeflationFactory.can_deflate(tiling, (0, 0), True)
+            True
+            >>> DeflationFactory.can_deflate(tiling, (0, 0), False)
+            False
+        """
         alone_in_row = tiling.only_cell_in_row(cell)
         alone_in_col = tiling.only_cell_in_col(cell)
 

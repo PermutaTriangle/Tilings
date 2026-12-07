@@ -182,11 +182,11 @@ def test_counted_cell_is_offered_but_not_counted():
     )
     assert offered(tiling) == [repr(DeflationStrategy((0, 0), True))]
     assert offered(tiling, False) == [repr(DeflationStrategy((0, 0), True, False))]
-    with pytest.raises(NotImplementedError, match="an assumption counts"):
+    with pytest.raises(NotImplementedError, match="a gridded permutation in the cell"):
         DeflationStrategy((0, 0), True).constructor(tiling)
     # the assumption would pass to the deflated child, whose cell's points are not
     # the parent's
-    with pytest.raises(NotImplementedError, match="an assumption counts"):
+    with pytest.raises(NotImplementedError, match="a gridded permutation in the cell"):
         DeflationStrategy((0, 0), True).extra_parameters(tiling)
 
 
@@ -196,7 +196,7 @@ def test_an_assumption_on_patterns_in_the_cell_is_not_counted():
         TrackingAssumption([GriddedPerm((1, 0), ((0, 0), (0, 0)))])
     )
     assert offered(tiling) == [repr(DeflationStrategy((0, 0), True))]
-    with pytest.raises(NotImplementedError, match="an assumption counts"):
+    with pytest.raises(NotImplementedError, match="a gridded permutation in the cell"):
         DeflationStrategy((0, 0), True).constructor(tiling)
 
 
@@ -288,11 +288,15 @@ def test_specification_with_deflation_counts():
 
 
 def counts_as_the_tiling_does(tiling, cell, sum_deflate, largest=6):
-    # Rule.sanity_check returns True where the rule's counting raises
-    # NotImplementedError, so the constructor is built here first
+    # the rule's own counts against the tiling's: Rule.sanity_check returns True where
+    # counting raises NotImplementedError, as develop's stub constructor's does
     rule = DeflationStrategy(cell, sum_deflate)(tiling)
-    assert isinstance(rule.constructor, DeflationConstructor)
-    return all(rule.sanity_check(n) for n in range(largest + 1))
+    deflated, block = rule.children
+    subterms = (deflated.get_terms, block.get_terms)
+    return all(
+        rule.constructor.get_terms(tiling.get_terms, subterms, n) == tiling.get_terms(n)
+        for n in range(largest + 1)
+    )
 
 
 OUTSIDE_THE_FACTORYS_CONDITIONS = [
@@ -397,11 +401,12 @@ def test_equation_with_a_parameter_passed_through(positive):
     )
 
 
-@pytest.mark.parametrize("middle", ["counted", "with a requirement"])
-def test_cells_after_one_not_deflated_are_offered(middle):
+@pytest.mark.parametrize("refused_by", ["its requirement", "can_deflate"])
+def test_cells_after_a_refused_one_are_offered(refused_by):
     # two Av(231) cells with an increasing cell between them, none of whose points
-    # lies within a sum component of the other two; both Pythons iterate the
-    # active cells from the middle one
+    # lies within a sum component of the other two; the middle cell is refused, by
+    # the requirements' check or by can_deflate, and both Pythons iterate the
+    # active cells from it, so a factory that stopped at a refusal would offer none
     tiling = Tiling(
         obstructions=(
             GriddedPerm((1, 2, 0), ((0, 0),) * 3),
@@ -413,10 +418,18 @@ def test_cells_after_one_not_deflated_are_offered(middle):
             GriddedPerm((1, 2, 0), ((0, 0), (2, 0), (2, 0))),
         )
     )
-    if middle == "counted":
-        tiling = tiling.add_assumption(TrackingAssumption.from_cells([(1, 0)]))
+    if refused_by == "its requirement":
+        # two points in the middle cell and one beside it, which one component of a
+        # deflated middle cell could hold
+        tiling = tiling.add_requirement(Perm((0, 1, 2)), ((1, 0), (1, 0), (2, 0)))
+        assert not DeflationFactory._can_deflate_requirements_and_assumptions(
+            tiling, (1, 0)
+        )
     else:
-        tiling = tiling.add_single_cell_requirement(Perm((0, 1)), (1, 0))
+        assert DeflationFactory._can_deflate_requirements_and_assumptions(
+            tiling, (1, 0)
+        )
+    assert next(iter(tiling.active_cells)) == (1, 0)
     assert sorted(offered(tiling)) == [
         repr(DeflationStrategy((0, 0), True)),
         repr(DeflationStrategy((2, 0), True)),
@@ -462,3 +475,96 @@ def test_extra_parameters_without_children():
     assert strategy.extra_parameters(tiling) == strategy.extra_parameters(
         tiling, strategy.decomposition_function(tiling)
     )
+
+
+# Tilings outside the factory's conditions, each where one branch of `can_deflate` or of
+# the requirements' check decides: a fault in that branch that the tests above let
+# through offers the deflation, and but for the first, counts it wrongly.
+OUTSIDE_IN_EACH_BRANCH = [
+    # a cell alone in its row and column, which develop's factory does not deflate
+    (
+        (0, 0),
+        Tiling(
+            obstructions=(
+                GriddedPerm((1, 2, 0), ((0, 0),) * 3),
+                GriddedPerm((1, 0), ((1, 1),) * 2),
+            )
+        ),
+    ),
+    # the same, with 012 of two points in the cell and one in the cell on its diagonal:
+    # an ascent within one component is no ascent of the deflated cell
+    (
+        (0, 0),
+        Tiling(
+            obstructions=(
+                GriddedPerm((1, 2, 0), ((0, 0),) * 3),
+                GriddedPerm((1, 0), ((1, 1),) * 2),
+                GriddedPerm((0, 1, 2), ((0, 0), (0, 0), (1, 1))),
+            )
+        ),
+    ),
+    # the same with 102, whose two points in the cell form a descent
+    (
+        (0, 0),
+        Tiling(
+            obstructions=(
+                GriddedPerm((1, 2, 0), ((0, 0),) * 3),
+                GriddedPerm((1, 0), ((1, 1),) * 2),
+                GriddedPerm((1, 0, 2), ((0, 0), (0, 0), (1, 1))),
+            )
+        ),
+    ),
+    # 0123 of three points in the cell and one in the cell beside it
+    (
+        (0, 0),
+        beside((1, 2, 0), True).add_obstruction(
+            Perm((0, 1, 2, 3)), ((0, 0), (0, 0), (0, 0), (1, 0))
+        ),
+    ),
+    # the cell at (1, 0), kept apart from the cell to its left, not from the cell above
+    # it in its column
+    (
+        (1, 0),
+        Tiling(
+            obstructions=(
+                GriddedPerm((1, 2, 0), ((1, 0),) * 3),
+                GriddedPerm((1, 0), ((0, 0),) * 2),
+                GriddedPerm((1, 0), ((1, 1),) * 2),
+                GriddedPerm((1, 2, 0), ((0, 0), (1, 0), (1, 0))),
+            )
+        ),
+    ),
+    # a requirement list of 01 in the cell, or 102 with two points in the cell, which
+    # form a descent, so that neither implies the other
+    (
+        (0, 0),
+        beside((1, 2, 0), True).add_list_requirement(
+            [
+                GriddedPerm((0, 1), ((0, 0),) * 2),
+                GriddedPerm((1, 0, 2), ((0, 0), (0, 0), (1, 0))),
+            ]
+        ),
+    ),
+]
+
+
+@pytest.mark.parametrize("cell, tiling", OUTSIDE_IN_EACH_BRANCH)
+def test_each_branch_of_the_factorys_conditions_refuses(cell, tiling):
+    assert repr(DeflationStrategy(cell, True)) not in offered(tiling)
+    with pytest.raises((NotImplementedError, StrategyDoesNotApply)):
+        DeflationStrategy(cell, True).constructor(tiling)
+
+
+def test_a_tiling_with_an_empty_cell_counts():
+    # the constructor asks `closed`, which reads every obstruction of the tiling, the
+    # empty cell's point among them
+    tiling = Tiling(
+        obstructions=(
+            GriddedPerm((1, 2, 0), ((0, 0),) * 3),
+            GriddedPerm((1, 0), ((1, 0),) * 2),
+            GriddedPerm((2, 0, 1), ((0, 0), (0, 0), (1, 0))),
+            GriddedPerm((0,), ((0, 1),)),
+            GriddedPerm((1, 0), ((1, 1),) * 2),
+        )
+    )
+    assert counts_as_the_tiling_does(tiling, (0, 0), True)

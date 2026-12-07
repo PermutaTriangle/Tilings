@@ -12,12 +12,23 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 - Python 3.15 is the primary version for linting, packaging, and cross-platform
   tests, with compatibility tests for CPython 3.11 through 3.14.
 - Black targets Python 3.11, the minimum supported version.
+- A `DeflationStrategy` no longer decomposes a tiling whose cell
+  `DeflationFactory` would not deflate (`DeflationFactory.deflatable`, new).
 
 ### Added
 - Required CI coverage for stable PyPy 3.12 alongside PyPy 3.11.
 - `SubstitutionConstructor`, which counts a parent as one child's generating
   function with a tracked variable set to a power series made from another
   child's.
+- Deflation rules count: the constructor of `DeflationStrategy`, which raised
+  `NotImplementedError`, sets the deflated cell's variable to (1 - 1/D(x))/x,
+  where D(x) counts the cell's class, when that class is closed under the sum
+  (or skew sum) (`DeflationFactory.closed`, new), the cell's own requirement, if
+  any, is to be nonempty, and no assumption has a gridded permutation in the cell
+  (`DeflationFactory.counted_by_an_assumption`, new). A deflation of a class that
+  is not closed is still offered, as a decomposition, and its counting, a case
+  analysis of how the class's basis splits into components, raises
+  `NotImplementedError`.
 
 ### Fixed
 - Install the dependencies of PyPy's bundled cffi and HPy packages in tox so
@@ -25,15 +36,6 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 - A `Tiling` no longer drops two requirement lists that imply each other, such
   as `[12]` and `[12, 123]`: `GriddedPermReduction.remove_redundant` tests each
   list against the lists it kept before it, so one of the two stays.
-- Deflation rules count: the constructor of `DeflationStrategy`, which raised
-  `NotImplementedError`, sets the deflated cell's variable to (1 - 1/D(x))/x,
-  where D(x) counts the cell's class, when that class is closed under the sum
-  (or skew sum) (`DeflationFactory.closed`, new). A deflation of a class that is
-  not closed is still offered, as a decomposition, and its counting, a case
-  analysis of how the class's basis splits into components, raises
-  `NotImplementedError`.
-- A `DeflationStrategy` no longer decomposes a tiling whose cell
-  `DeflationFactory` would not deflate (`DeflationFactory.deflatable`, new).
 
 ## [4.1.0] - 2026-01-15
 ### Changed
