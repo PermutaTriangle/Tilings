@@ -22,6 +22,12 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 - A `Tiling` no longer drops two requirement lists that imply each other, such
   as `[12]` and `[12, 123]`: `GriddedPermReduction.remove_redundant` tests each
   list against the lists it kept before it, so one of the two stays.
+- `SlidingFactory` keeps a sum or skew component assumption as one through a
+  slide, where it made it a tracking assumption, whose rules miscounted. It
+  offers a slide only if each such assumption misses the two columns or is on
+  the decreasing column alone, as other slides change what it counts.
+- `MonotoneSlidingFactory` offers no slide on a tiling with a sum or skew
+  component assumption, as its slides change what many of them count.
 
 ## [4.1.0] - 2026-01-15
 ### Changed
