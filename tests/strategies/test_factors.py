@@ -239,3 +239,29 @@ def test_interleaving_return_normal_factor():
     assert factor_strat.__class__ == FactorStrategy
     rule = factor_strat(t)
     assert rule.constructor.__class__ == CartesianProduct
+
+
+def test_tracked_monotone_interleaving():
+    # An increasing and a decreasing cell share a row, so they factor with monotone
+    # interleaving, and a tracked factory tracks the row in each factor.
+    tiling = Tiling(
+        obstructions=(
+            GriddedPerm((1, 0), ((0, 0), (0, 0))),
+            GriddedPerm((0, 1), ((1, 0), (1, 0))),
+        )
+    )
+    factory = FactorFactory(interleaving="monotone", tracked=True)
+    assert factory.tracked
+    (strategy,) = factory(tiling)
+    rule = strategy(tiling)
+    assert rule.strategy.tracked
+    assert all(child.assumptions for child in rule.children)
+    assert isinstance(rule.constructor, Interleaving)
+    for size in range(5):
+        assert rule.sanity_check(size)
+
+
+def test_factor_factory_tracks_only_interleaving_factors():
+    assert not FactorFactory(tracked=True).tracked
+    assert FactorFactory(interleaving="all", tracked=True).tracked
+    assert FactorFactory(interleaving="monotone", tracked=True).tracked

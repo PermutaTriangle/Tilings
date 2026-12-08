@@ -167,6 +167,12 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   `SlidingStrategy` built by hand or decoded does not apply to the others.
 - `MonotoneSlidingFactory` offers no slide on a tiling with a sum or skew
   component assumption, as its slides change what many of them count.
+- `Tiling.is_decreasing` is True for a decreasing tiling of two or more skew
+  components, where it was False, so `RearrangeAssumptionFactory` turns a skew
+  component assumption on such cells into a point assumption, as it does a sum
+  component assumption on increasing ones.
+- `FactorFactory(interleaving="monotone", tracked=True)` builds tracked rules,
+  as `"all"` does, where it built untracked ones that could not be counted.
 
 ### Changed
 

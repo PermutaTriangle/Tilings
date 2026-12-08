@@ -2,8 +2,11 @@ import pytest
 import sympy
 
 from tilings import GriddedPerm, Tiling
-from tilings.assumptions import TrackingAssumption
-from tilings.strategies.rearrange_assumption import RearrangeAssumptionStrategy
+from tilings.assumptions import SkewComponentAssumption, TrackingAssumption
+from tilings.strategies.rearrange_assumption import (
+    RearrangeAssumptionFactory,
+    RearrangeAssumptionStrategy,
+)
 
 
 @pytest.fixture
@@ -120,3 +123,23 @@ def test_rearrange2(rule2):
         rule2.sanity_check(i)
     for i in range(5):
         rule2.to_reverse_rule(0).sanity_check(i)
+
+
+def test_skew_component_assumption_on_a_decreasing_chain():
+    # A point above and to the left of a decreasing cell: every gridded perm is
+    # decreasing, so the skew components of the two cells are their points.
+    tiling = Tiling(
+        obstructions=(
+            GriddedPerm((0, 1), ((0, 1), (0, 1))),
+            GriddedPerm((1, 0), ((0, 1), (0, 1))),
+            GriddedPerm((0, 1), ((1, 0), (1, 0))),
+        ),
+        requirements=((GriddedPerm((0,), ((0, 1),)),),),
+    )
+    parent = tiling.add_assumption(SkewComponentAssumption.from_cells([(0, 1), (1, 0)]))
+    (strategy,) = RearrangeAssumptionFactory()(parent)
+    rule = strategy(parent)
+    (child,) = rule.children
+    assert child.assumptions == (TrackingAssumption.from_cells([(0, 1), (1, 0)]),)
+    for size in range(5):
+        assert rule.sanity_check(size)
