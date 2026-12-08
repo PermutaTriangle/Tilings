@@ -231,6 +231,7 @@ def test_sliding_strategy_refuses_the_slides_left_out(assumption_class, symmetry
         for rule in SlidingFactory(use_symmetries=True)(symmetry(untracked_tiling))
     ]
     assert len(slides) == 2
+    applied = refused = 0
     for _, parent in with_assumption_on_each_set_of_cells(
         assumption_class, symmetry(untracked_tiling)
     ):
@@ -239,9 +240,14 @@ def test_sliding_strategy_refuses_the_slides_left_out(assumption_class, symmetry
             children = [rule.children for rule in offered if rule.strategy == strategy]
             if children:
                 assert strategy(parent).children == children[0]
+                applied += 1
             else:
                 with pytest.raises(StrategyDoesNotApply):
                     strategy(parent)
+                refused += 1
+    # Of the 30 slides, 2 on each of the 15 sets of cells, 8 keep what the assumption
+    # counts.
+    assert (applied, refused) == (8, 22)
 
 
 @pytest.mark.parametrize("assumption_class", component_assumption_classes)
