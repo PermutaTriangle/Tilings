@@ -259,3 +259,9 @@ def test_tracked_monotone_interleaving():
     assert isinstance(rule.constructor, Interleaving)
     for size in range(5):
         assert rule.sanity_check(size)
+
+
+def test_factor_factory_tracks_only_interleaving_factors():
+    assert not FactorFactory(tracked=True).tracked
+    assert FactorFactory(interleaving="all", tracked=True).tracked
+    assert FactorFactory(interleaving="monotone", tracked=True).tracked

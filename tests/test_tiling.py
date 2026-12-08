@@ -2775,3 +2775,63 @@ def test_is_increasing_and_is_decreasing_on_chains(cells):
             gps = list(tiling.gridded_perms(maxlen=4))
             assert tiling.is_increasing() == all(gp.patt.is_increasing() for gp in gps)
             assert tiling.is_decreasing() == all(gp.patt.is_decreasing() for gp in gps)
+
+
+CELL_KINDS = {
+    "point": ((0, 1), (1, 0)),
+    "increasing": ((1, 0),),
+    "decreasing": ((0, 1),),
+    "neither": ((0, 1, 2),),
+}
+
+
+def tiling_of_kinds(cells, kinds, across=()):
+    """Each cell a point, an increasing class, a decreasing class or a class that is
+    neither, with the obstructions across cells given."""
+    obstructions = [
+        GriddedPerm(patt, (cell,) * len(patt))
+        for cell, kind in zip(cells, kinds)
+        for patt in CELL_KINDS[kind]
+    ]
+    requirements = [
+        [GriddedPerm((0,), (cell,))]
+        for cell, kind in zip(cells, kinds)
+        if kind == "point"
+    ]
+    return Tiling(obstructions + list(across), requirements)
+
+
+def assert_monotone_answers_match(tiling):
+    gps = list(tiling.gridded_perms(maxlen=4))
+    assert tiling.is_increasing() == all(gp.patt.is_increasing() for gp in gps)
+    assert tiling.is_decreasing() == all(gp.patt.is_decreasing() for gp in gps)
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [(0, 1), (1, 0), (0, 1, 2), (0, 2, 1), (1, 0, 2), (1, 2, 0), (2, 0, 1), (2, 1, 0)],
+)
+def test_is_increasing_and_is_decreasing_on_cells_in_distinct_rows(rows):
+    # The cell in column i is in row rows[i], each a point, an increasing class, a
+    # decreasing class or a class that is neither. Two cells or more are monotone
+    # only if each cell is and they form a chain in that direction: not a chain with
+    # one cell that is not monotone, nor a component of two cells beside one of one.
+    for kinds in product(CELL_KINDS, repeat=len(rows)):
+        assert_monotone_answers_match(tiling_of_kinds(list(enumerate(rows)), kinds))
+
+
+@pytest.mark.parametrize(
+    "cells, across",
+    [
+        (((0, 0), (1, 0)), GriddedPerm((0, 1), ((0, 0), (1, 0)))),
+        (((0, 0), (1, 0)), GriddedPerm((1, 0), ((0, 0), (1, 0)))),
+        (((0, 0), (0, 1)), GriddedPerm((0, 1), ((0, 0), (0, 1)))),
+        (((0, 0), (0, 1)), GriddedPerm((1, 0), ((0, 1), (0, 0)))),
+    ],
+)
+def test_is_increasing_and_is_decreasing_after_separation(cells, across):
+    # Two cells in one row or one column, with an obstruction across them that puts
+    # one cell's points all above, or all to the left of, the other's: separating the
+    # rows and columns makes them a chain.
+    for kinds in product(CELL_KINDS, repeat=2):
+        assert_monotone_answers_match(tiling_of_kinds(cells, kinds, [across]))
