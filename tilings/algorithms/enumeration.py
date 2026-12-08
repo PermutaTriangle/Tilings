@@ -4,7 +4,20 @@ from itertools import chain
 from typing import TYPE_CHECKING, Any, Dict, Iterable, Optional
 
 import requests
-from sympy import Expr, Symbol, diff, simplify, sympify, var
+from sympy import (
+    Expr,
+    Pow,
+    Symbol,
+    collect,
+    default_sort_key,
+    diff,
+    expand_mul,
+    factor,
+    factor_terms,
+    simplify,
+    sympify,
+    var,
+)
 
 from comb_spec_searcher.utils import taylor_expand
 from permuta import Av
@@ -251,13 +264,39 @@ class MonotoneTreeEnumeration(Enumeration):
             else:
                 F = self._interleave_fixed_lengths(F_tracked, cell, minlen, maxlen)
             visited.add(cell)
-        F = simplify(F.subs(cell_weights))
-        # A simple test to warn us if the code is wrong
+        F = F.subs(cell_weights)
+        radicals = []
+        if self.tiling.assumptions and F.is_Add:
+            radicals = sorted(
+                (p for p in F.atoms(Pow) if p.exp.is_Rational and not p.exp.is_Integer),
+                key=default_sort_key,
+            )
+        if radicals:
+            F = self._simplify_marked_sum(F, radicals)
+            if __debug__:
+                # Truncate before expanding the marker coefficients. Forming a
+                # common denominator of all the radicals can be very expensive.
+                lhs = F.series(x, 0, 7).removeO().expand()
+                counts = self.tiling.initial_conditions(6)
+                rhs = sum(c * x**n for n, c in enumerate(counts)).expand()
+                assert lhs == rhs, f"Bad genf\n{lhs}\n{rhs}"
+            return F
+
+        F = simplify(F)
         if __debug__:
             lhs = taylor_expand(F, n=6)
             rhs = self.tiling.initial_conditions(6)
             assert lhs == rhs, f"Bad genf\n{lhs}\n{rhs}"
         return F
+
+    def _simplify_marked_sum(self, genf, radicals):
+        # A bounded marker gives a polynomial with a combinatorial meaning
+        # for each coefficient. Otherwise group the fractional powers.
+        markers = [Symbol(k) for k in self.tiling.extra_parameters]
+        groups = [marker for marker in markers if genf.is_polynomial(marker)]
+        if groups:
+            return collect(expand_mul(genf), groups, factor)
+        return factor_terms(collect(expand_mul(genf), radicals, factor))
 
     @staticmethod
     def _cell_variable(cell):
