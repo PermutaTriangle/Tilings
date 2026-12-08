@@ -160,6 +160,13 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   to itself, where they raised a `ValueError`, as `max()` had no column or row
   to take. So `Tiling.permute_columns` and `permute_rows` work on the empty
   tiling.
+- `SlidingFactory` keeps a sum or skew component assumption as one through a
+  slide, where it made it a tracking assumption, whose rules miscounted. It
+  offers a slide only if each such assumption misses the two columns or is on
+  the decreasing column alone, as other slides change what it counts, and a
+  `SlidingStrategy` built by hand or decoded does not apply to the others.
+- `MonotoneSlidingFactory` offers no slide on a tiling with a sum or skew
+  component assumption, as its slides change what many of them count.
 
 ### Changed
 
