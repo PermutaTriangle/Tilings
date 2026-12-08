@@ -167,7 +167,8 @@ class SlidingStrategy(DisjointUnionStrategy[Tiling, GriddedPerm]):
             ...     strategy.decomposition_function(parent)
             ... except StrategyDoesNotApply as error:
             ...     print(error)
-            The slide could change what a component assumption counts
+            slide 1 through 0 after applying no symmetry does not apply, as it could
+            change what a component assumption counts
         """
         maps = _AdditionalMaps.enum_to_map(
             self.symmetry_type, max(comb_class.dimensions)
@@ -175,7 +176,8 @@ class SlidingStrategy(DisjointUnionStrategy[Tiling, GriddedPerm]):
         sliding = Sliding(maps.t_map(comb_class))
         if not sliding.keeps_component_assumptions(self.av_12, self.av_123):
             raise StrategyDoesNotApply(
-                "The slide could change what a component assumption counts"
+                f"{self.formal_step()} does not apply, as it could change what a "
+                "component assumption counts"
             )
         return (maps.t_inv(sliding.slide_column(self.av_12, self.av_123)),)
 

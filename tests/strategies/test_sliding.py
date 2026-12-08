@@ -306,3 +306,24 @@ def test_sliding_a_component_assumption_with_tracking_ones(assumption_class):
             classes = sorted(type(ass).__name__ for ass in child.assumptions)
             assert classes == sorted(type(ass).__name__ for ass in parent.assumptions)
         assert sanity_checker(rules) == bool(expected)
+
+
+@pytest.mark.parametrize("assumption_class", component_assumption_classes)
+def test_monotone_sliding_refuses_a_component_assumption_with_a_tracking_one(
+    assumption_class,
+):
+    # A tiling sorts its assumptions, the tracking ones after the component ones, so
+    # the refusal must look at all of them.
+    for rotated in (
+        untracked_tiling,
+        untracked_tiling.rotate90(),
+        untracked_tiling.rotate180(),
+        untracked_tiling.rotate270(),
+    ):
+        for cell in sorted(rotated.active_cells):
+            tracked = rotated.add_assumption(TrackingAssumption.from_cells([cell]))
+            assert list(MonotoneSlidingFactory()(tracked))
+            for _, parent in with_assumption_on_each_set_of_cells(
+                assumption_class, tracked
+            ):
+                assert list(MonotoneSlidingFactory()(parent)) == []

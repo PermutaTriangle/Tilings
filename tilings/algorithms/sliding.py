@@ -70,7 +70,7 @@ class Sliding:
         A slide of the decreasing column av_12 and the column av_123 changes which
         points lie in the two columns, and in what order, and leaves the other points
         as they are. So it keeps what a component assumption counts if the assumption
-        has no cell in either column, or its only cell is in the decreasing column:
+        has no cell in either column, or all its cells are in the decreasing column:
         the components of a decreasing sequence depend only on its length, and the
         slide moves as many points into the child's decreasing column.
 
