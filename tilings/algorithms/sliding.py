@@ -36,11 +36,8 @@ class Sliding:
     def slidable_pairs(self) -> Iterable[Tuple[int, int]]:
         """Yield the pairs of columns that can be slid, the decreasing column first.
 
-        A slide changes which points lie in its two columns, and in what order, and
-        leaves the other points as they are. So a pair is left out if a component
-        assumption has a cell in either column, unless its only cell is in the
-        decreasing column: the components of a decreasing sequence depend only on its
-        length, and the slide moves as many points into the child's decreasing column.
+        A pair is left out if its slide could change what a component assumption
+        counts, as `keeps_component_assumptions` says.
 
         Examples:
             >>> from tilings import Tiling
@@ -61,19 +58,47 @@ class Sliding:
             >>> list(Sliding(tiling.add_assumption(components)).slidable_pairs())
             [(0, 1)]
         """
-        component_columns = [
-            {x for x, _ in assumption.cells}
-            for assumption in self.tiling.assumptions
-            if isinstance(assumption, ComponentAssumption)
-        ]
         for av_12, av_123 in product(*self._fast_filter()):
-            if any(
-                columns & {av_12, av_123} and columns != {av_12}
-                for columns in component_columns
-            ):
+            if not self.keeps_component_assumptions(av_12, av_123):
                 continue
             if self._slide_check_for_pair(av_12, av_123):
                 yield av_12, av_123
+
+    def keeps_component_assumptions(self, av_12: int, av_123: int) -> bool:
+        """Return True if the slide provably keeps what component assumptions count.
+
+        A slide of the decreasing column av_12 and the column av_123 changes which
+        points lie in the two columns, and in what order, and leaves the other points
+        as they are. So it keeps what a component assumption counts if the assumption
+        has no cell in either column, or its only cell is in the decreasing column:
+        the components of a decreasing sequence depend only on its length, and the
+        slide moves as many points into the child's decreasing column.
+
+        Examples:
+            >>> from tilings import Tiling
+            >>> from tilings.assumptions import SumComponentAssumption
+            >>> tiling = Tiling(
+            ...     obstructions=(
+            ...         GriddedPerm((0, 1), ((0, 0), (0, 0))),
+            ...         GriddedPerm((0, 1, 2), ((1, 0), (1, 0), (1, 0))),
+            ...         GriddedPerm((0, 1, 2), ((0, 0), (1, 0), (1, 0))),
+            ...     )
+            ... )
+            >>> components = SumComponentAssumption.from_cells([(0, 0)])
+            >>> sliding = Sliding(tiling.add_assumption(components))
+            >>> sliding.keeps_component_assumptions(0, 1)
+            True
+            >>> components = SumComponentAssumption.from_cells([(0, 0), (1, 0)])
+            >>> sliding = Sliding(tiling.add_assumption(components))
+            >>> sliding.keeps_component_assumptions(0, 1)
+            False
+        """
+        for assumption in self.tiling.assumptions:
+            if isinstance(assumption, ComponentAssumption):
+                columns = {x for x, _ in assumption.cells}
+                if columns & {av_12, av_123} and columns != {av_12}:
+                    return False
+        return True
 
     def slide_column(self, av_12: int, av_123: int) -> "Tiling":
         """Slide the columns av_12 and av_123 and return the resulting tiling. This

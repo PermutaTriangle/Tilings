@@ -184,20 +184,64 @@ def test_sliding_component_assumptions(assumption_class):
 
 @pytest.mark.parametrize("assumption_class", component_assumption_classes)
 @pytest.mark.parametrize(
-    "symmetry",
-    [Tiling.reverse, Tiling.rotate90, lambda tiling: tiling.rotate90().reverse()],
+    "symmetry, inverse",
+    [
+        (Tiling.reverse, Tiling.reverse),
+        (Tiling.rotate90, Tiling.rotate270),
+        (
+            lambda tiling: tiling.rotate90().reverse(),
+            lambda tiling: tiling.reverse().rotate270(),
+        ),
+    ],
 )
-def test_sliding_component_assumptions_with_symmetries(assumption_class, symmetry):
+def test_sliding_component_assumptions_with_symmetries(
+    assumption_class, symmetry, inverse
+):
+    # The symmetric slides of an image are the slides of its tiling, so it offers
+    # as many.
     found_some = False
     for _, parent in with_assumption_on_each_set_of_cells(
         assumption_class, symmetry(untracked_tiling)
     ):
         rules = list(SlidingFactory(use_symmetries=True)(parent))
+        original = inverse(parent)
+        assert len(rules) == len(list(SlidingFactory(use_symmetries=True)(original)))
         for rule in rules:
             (child,) = rule.children
             assert all(isinstance(ass, assumption_class) for ass in child.assumptions)
         found_some |= sanity_checker(rules)
     assert found_some
+
+
+@pytest.mark.parametrize("assumption_class", component_assumption_classes)
+@pytest.mark.parametrize(
+    "symmetry",
+    [
+        lambda tiling: tiling,
+        Tiling.reverse,
+        Tiling.rotate90,
+        lambda tiling: tiling.rotate90().reverse(),
+    ],
+)
+def test_sliding_strategy_refuses_the_slides_left_out(assumption_class, symmetry):
+    # A slide built by hand, as one decoded from a specification is, applies exactly
+    # when the factory offers it, and then gives the factory's child.
+    slides = [
+        rule.strategy
+        for rule in SlidingFactory(use_symmetries=True)(symmetry(untracked_tiling))
+    ]
+    assert len(slides) == 2
+    for _, parent in with_assumption_on_each_set_of_cells(
+        assumption_class, symmetry(untracked_tiling)
+    ):
+        offered = list(SlidingFactory(use_symmetries=True)(parent))
+        for strategy in slides:
+            children = [rule.children for rule in offered if rule.strategy == strategy]
+            if children:
+                assert strategy(parent).children == children[0]
+            else:
+                with pytest.raises(StrategyDoesNotApply):
+                    strategy(parent)
 
 
 @pytest.mark.parametrize("assumption_class", component_assumption_classes)
@@ -216,3 +260,43 @@ def test_monotone_sliding_refuses_component_assumptions(assumption_class):
     parent = untracked_tiling.add_assumption(assumption_class.from_cells([(0, 0)]))
     with pytest.raises(StrategyDoesNotApply):
         GeneralizedSlidingStrategy(1).decomposition_function(parent)
+
+
+@pytest.mark.parametrize("second_class", component_assumption_classes)
+@pytest.mark.parametrize("first_class", component_assumption_classes)
+def test_sliding_two_component_assumptions(first_class, second_class):
+    # A component assumption on one cell refuses the slide of column 2 with the
+    # column of its cell, and a slide is offered only if neither assumption refuses
+    # it. Each order of the two classes is taken, as Tiling sorts its assumptions.
+    cells = sorted(untracked_tiling.active_cells)
+    for first_cell, second_cell in combinations(cells, 2):
+        parent = untracked_tiling.add_assumption(
+            first_class.from_cells([first_cell])
+        ).add_assumption(second_class.from_cells([second_cell]))
+        assert len(parent.assumptions) == 2
+        columns = {first_cell[0], second_cell[0]}
+        expected = {(2, other) for other in (1, 3) if other not in columns}
+        rules = list(SlidingFactory()(parent))
+        pairs = {(rule.strategy.av_12, rule.strategy.av_123) for rule in rules}
+        assert pairs == expected
+        for rule in rules:
+            (child,) = rule.children
+            classes = {type(ass) for ass in child.assumptions}
+            assert classes == {first_class, second_class}
+        assert sanity_checker(rules) == bool(expected)
+
+
+@pytest.mark.parametrize("assumption_class", component_assumption_classes)
+def test_sliding_a_component_assumption_with_tracking_ones(assumption_class):
+    # The tracking assumptions refuse no slide, and each assumption keeps its class.
+    for cell in sorted(tiling.active_cells):
+        parent = tiling.add_assumption(assumption_class.from_cells([cell]))
+        expected = {(2, other) for other in (1, 3) if other != cell[0]}
+        rules = list(SlidingFactory()(parent))
+        pairs = {(rule.strategy.av_12, rule.strategy.av_123) for rule in rules}
+        assert pairs == expected
+        for rule in rules:
+            (child,) = rule.children
+            classes = sorted(type(ass).__name__ for ass in child.assumptions)
+            assert classes == sorted(type(ass).__name__ for ass in parent.assumptions)
+        assert sanity_checker(rules) == bool(expected)
