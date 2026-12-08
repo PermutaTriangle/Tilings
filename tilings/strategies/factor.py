@@ -585,7 +585,7 @@ class FactorFactory(StrategyFactory[Tiling]):
         self.workable = workable
         self.tracked = tracked and self.factor_class in (
             FactorWithInterleavingStrategy,
-            FactorWithMonotoneInterleaving,
+            FactorWithMonotoneInterleavingStrategy,
         )
 
     def __call__(self, comb_class: Tiling) -> Iterator[FactorStrategy]:
