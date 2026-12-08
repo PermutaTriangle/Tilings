@@ -22,6 +22,12 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 - A `Tiling` no longer drops two requirement lists that imply each other, such
   as `[12]` and `[12, 123]`: `GriddedPermReduction.remove_redundant` tests each
   list against the lists it kept before it, so one of the two stays.
+- `Tiling.is_decreasing` is True for a decreasing tiling of two or more skew
+  components, where it was False, so `RearrangeAssumptionFactory` turns a skew
+  component assumption on such cells into a point assumption, as it does a sum
+  component assumption on increasing ones.
+- `FactorFactory(interleaving="monotone", tracked=True)` builds tracked rules,
+  as `"all"` does, where it built untracked ones that could not be counted.
 
 ## [4.1.0] - 2026-01-15
 ### Changed

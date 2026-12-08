@@ -2752,3 +2752,26 @@ def test_generate_known_equinumerous_tilings():
         til.enmerate_gp_up_to(check_up_to) == expected
         for til in t.generate_known_equinumerous_tilings()
     )
+
+
+@pytest.mark.parametrize("cells", [1, 2, 3])
+def test_is_increasing_and_is_decreasing_on_chains(cells):
+    # The cells on the diagonal of a square tiling, each a point or a class avoiding
+    # 10, form an increasing chain, and the tiling's reverse a decreasing one. Each
+    # method must agree with the gridded perms to size 4.
+    for kinds in product(("point", "increasing"), repeat=cells):
+        obstructions, requirements = [], []
+        for index, kind in enumerate(kinds):
+            cell = (index, index)
+            obstructions.append(GriddedPerm((1, 0), (cell, cell)))
+            if kind == "point":
+                obstructions.append(GriddedPerm((0, 1), (cell, cell)))
+                requirements.append([GriddedPerm((0,), (cell,))])
+        increasing = Tiling(obstructions, requirements)
+        decreasing = increasing.reverse()
+        assert increasing.is_increasing()
+        assert decreasing.is_decreasing()
+        for tiling in (increasing, decreasing):
+            gps = list(tiling.gridded_perms(maxlen=4))
+            assert tiling.is_increasing() == all(gp.patt.is_increasing() for gp in gps)
+            assert tiling.is_decreasing() == all(gp.patt.is_decreasing() for gp in gps)

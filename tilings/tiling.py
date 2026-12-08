@@ -1476,31 +1476,63 @@ class Tiling(CombinatorialClass):
         )
 
     def is_increasing(self) -> bool:
-        """Returns true if all gridded perms are increasing."""
+        """Return True if every gridded perm of the tiling is increasing.
+
+        Once the rows and columns are separated, each sum component must be one cell
+        that avoids 10. The sum decomposition puts each component above and to the
+        right of the one before it, so those cells form an increasing chain.
+
+        Examples:
+            >>> tiling = Tiling(
+            ...     obstructions=(
+            ...         GriddedPerm((0, 1), ((0, 0), (0, 0))),
+            ...         GriddedPerm((1, 0), ((0, 0), (0, 0))),
+            ...         GriddedPerm((1, 0), ((1, 1), (1, 1))),
+            ...     ),
+            ...     requirements=((GriddedPerm((0,), ((0, 0),)),),),
+            ... )
+            >>> tiling.is_increasing()
+            True
+            >>> tiling.is_decreasing()
+            False
+        """
         separated = self.row_and_column_separation()
         components = separated.sum_decomposition()
         if any(len(cells) > 1 for cells in components):
             return False
-        cells = sorted(cells[0] for cells in components)
-        if any(b < a for a, b in zip(cells[:-1], cells[1:])):
-            return False
         return all(
-            GriddedPerm.single_cell(Perm((1, 0)), cell) in separated.obstructions
-            for cell in cells
+            GriddedPerm.single_cell(Perm((1, 0)), cells[0]) in separated.obstructions
+            for cells in components
         )
 
     def is_decreasing(self) -> bool:
-        """Returns true if all gridded perms are decreasing."""
+        """Return True if every gridded perm of the tiling is decreasing.
+
+        Once the rows and columns are separated, each skew component must be one cell
+        that avoids 01. The skew decomposition puts each component below and to the
+        right of the one before it, so those cells form a decreasing chain.
+
+        Examples:
+            >>> tiling = Tiling(
+            ...     obstructions=(
+            ...         GriddedPerm((0, 1), ((0, 1), (0, 1))),
+            ...         GriddedPerm((1, 0), ((0, 1), (0, 1))),
+            ...         GriddedPerm((0, 1), ((1, 0), (1, 0))),
+            ...     ),
+            ...     requirements=((GriddedPerm((0,), ((0, 1),)),),),
+            ... )
+            >>> tiling.is_decreasing()
+            True
+            >>> tiling.is_increasing()
+            False
+        """
         separated = self.row_and_column_separation()
         components = separated.skew_decomposition()
         if any(len(cells) > 1 for cells in components):
             return False
-        cells = sorted(cells[0] for cells in components)
-        if any(b > a for a, b in zip(cells[:-1], cells[1:])):
-            return False
         return all(
-            GriddedPerm.single_cell(Perm((0, 1)), cell) in separated.obstructions
-            for cell in cells
+            GriddedPerm.single_cell(Perm((0, 1)), cells[0]) in separated.obstructions
+            for cells in components
         )
 
     def objects_of_size(self, n: int, **parameters: int) -> Iterator[GriddedPerm]:
