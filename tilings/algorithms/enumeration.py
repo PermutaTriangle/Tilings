@@ -216,10 +216,8 @@ class MonotoneTreeEnumeration(Enumeration):
         col_cells = self.tiling.cells_in_col(cell[0])
         return (c for c in visited if (c in row_cells or c in col_cells))
 
-    def get_genf(self, **kwargs) -> Any:
-        # pylint: disable=too-many-locals
-        if not self.verified():
-            raise InvalidOperationError("The tiling is not verified")
+    def _cell_weights(self):
+        """Return the product of the tracking markers for each active cell."""
         cell_weights = {
             self._cell_variable(cell): 1 for cell in self.tiling.active_cells
         }
@@ -233,6 +231,13 @@ class MonotoneTreeEnumeration(Enumeration):
             marker = Symbol(self.tiling.get_assumption_parameter(assumption))
             for cell in assumption.get_cells():
                 cell_weights[self._cell_variable(cell)] *= marker
+        return cell_weights
+
+    def get_genf(self, **kwargs) -> Any:
+        # pylint: disable=too-many-locals
+        if not self.verified():
+            raise InvalidOperationError("The tiling is not verified")
+        cell_weights = self._cell_weights()
         try:
             start = next(
                 c
