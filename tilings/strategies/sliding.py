@@ -1,5 +1,6 @@
 from typing import Callable, Dict, Iterator, Optional, Tuple
 
+from comb_spec_searcher.exception import StrategyDoesNotApply
 from comb_spec_searcher.strategies import Rule
 from comb_spec_searcher.strategies.strategy import (
     DisjointUnionStrategy,
@@ -137,11 +138,47 @@ class SlidingStrategy(DisjointUnionStrategy[Tiling, GriddedPerm]):
         self.symmetry_type = symmetry_type
 
     def decomposition_function(self, comb_class: Tiling) -> Tuple[Tiling]:
-        """Return the slidded tiling if it slides, otherwise None."""
+        """Return the slid tiling.
+
+        Raise StrategyDoesNotApply if the slide could change what a component
+        assumption counts, as `Sliding.keeps_component_assumptions` says.
+        SlidingFactory offers no such slide, and a strategy built by hand or decoded
+        refuses it here.
+
+        Examples:
+            >>> from comb_spec_searcher.exception import StrategyDoesNotApply
+            >>> from tilings.assumptions import SumComponentAssumption
+            >>> tiling = Tiling(
+            ...     obstructions=(
+            ...         GriddedPerm((0, 1), ((0, 0), (0, 0))),
+            ...         GriddedPerm((0, 1, 2), ((1, 0), (1, 0), (1, 0))),
+            ...         GriddedPerm((0, 1, 2), ((0, 0), (1, 0), (1, 0))),
+            ...     )
+            ... )
+            >>> strategy = SlidingStrategy(0, 1, 0)
+            >>> components = SumComponentAssumption.from_cells([(0, 0)])
+            >>> parent = tiling.add_assumption(components)
+            >>> (child,) = strategy.decomposition_function(parent)
+            >>> child.assumptions
+            (SumComponentAssumption((GriddedPerm((0,), ((1, 0),)),)),)
+            >>> components = SumComponentAssumption.from_cells([(1, 0)])
+            >>> parent = tiling.add_assumption(components)
+            >>> try:
+            ...     strategy.decomposition_function(parent)
+            ... except StrategyDoesNotApply as error:
+            ...     print(error)
+            slide 1 through 0 after applying no symmetry does not apply, as it could
+            change what a component assumption counts
+        """
         maps = _AdditionalMaps.enum_to_map(
             self.symmetry_type, max(comb_class.dimensions)
         )
         sliding = Sliding(maps.t_map(comb_class))
+        if not sliding.keeps_component_assumptions(self.av_12, self.av_123):
+            raise StrategyDoesNotApply(
+                f"{self.formal_step()} does not apply, as it could change what a "
+                "component assumption counts"
+            )
         return (maps.t_inv(sliding.slide_column(self.av_12, self.av_123)),)
 
     def formal_step(self) -> str:

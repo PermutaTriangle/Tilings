@@ -14,6 +14,7 @@ from typing import (
 )
 
 from tilings import GriddedPerm, TrackingAssumption
+from tilings.assumptions import ComponentAssumption
 
 if TYPE_CHECKING:
     # pylint: disable=cyclic-import
@@ -33,10 +34,71 @@ class Sliding:
         return self.tiling == other.tiling
 
     def slidable_pairs(self) -> Iterable[Tuple[int, int]]:
-        """Yield the column pairs possible to slide."""
+        """Yield the pairs of columns that can be slid, the decreasing column first.
+
+        A pair is left out if its slide could change what a component assumption
+        counts, as `keeps_component_assumptions` says.
+
+        Examples:
+            >>> from tilings import Tiling
+            >>> from tilings.assumptions import SumComponentAssumption
+            >>> tiling = Tiling(
+            ...     obstructions=(
+            ...         GriddedPerm((0, 1), ((0, 0), (0, 0))),
+            ...         GriddedPerm((0, 1, 2), ((1, 0), (1, 0), (1, 0))),
+            ...         GriddedPerm((0, 1, 2), ((0, 0), (1, 0), (1, 0))),
+            ...     )
+            ... )
+            >>> list(Sliding(tiling).slidable_pairs())
+            [(0, 1)]
+            >>> components = SumComponentAssumption.from_cells([(1, 0)])
+            >>> list(Sliding(tiling.add_assumption(components)).slidable_pairs())
+            []
+            >>> components = SumComponentAssumption.from_cells([(0, 0)])
+            >>> list(Sliding(tiling.add_assumption(components)).slidable_pairs())
+            [(0, 1)]
+        """
         for av_12, av_123 in product(*self._fast_filter()):
+            if not self.keeps_component_assumptions(av_12, av_123):
+                continue
             if self._slide_check_for_pair(av_12, av_123):
                 yield av_12, av_123
+
+    def keeps_component_assumptions(self, av_12: int, av_123: int) -> bool:
+        """Return True if the slide provably keeps what component assumptions count.
+
+        A slide of the decreasing column av_12 and the column av_123 changes which
+        points lie in the two columns, and in what order, and leaves the other points
+        as they are. So it keeps what a component assumption counts if the assumption
+        has no cell in either column, or all its cells are in the decreasing column:
+        the components of a decreasing sequence depend only on its length, and the
+        slide moves as many points into the child's decreasing column.
+
+        Examples:
+            >>> from tilings import Tiling
+            >>> from tilings.assumptions import SumComponentAssumption
+            >>> tiling = Tiling(
+            ...     obstructions=(
+            ...         GriddedPerm((0, 1), ((0, 0), (0, 0))),
+            ...         GriddedPerm((0, 1, 2), ((1, 0), (1, 0), (1, 0))),
+            ...         GriddedPerm((0, 1, 2), ((0, 0), (1, 0), (1, 0))),
+            ...     )
+            ... )
+            >>> components = SumComponentAssumption.from_cells([(0, 0)])
+            >>> sliding = Sliding(tiling.add_assumption(components))
+            >>> sliding.keeps_component_assumptions(0, 1)
+            True
+            >>> components = SumComponentAssumption.from_cells([(0, 0), (1, 0)])
+            >>> sliding = Sliding(tiling.add_assumption(components))
+            >>> sliding.keeps_component_assumptions(0, 1)
+            False
+        """
+        for assumption in self.tiling.assumptions:
+            if isinstance(assumption, ComponentAssumption):
+                columns = {x for x, _ in assumption.cells}
+                if columns & {av_12, av_123} and columns != {av_12}:
+                    return False
+        return True
 
     def slide_column(self, av_12: int, av_123: int) -> "Tiling":
         """Slide the columns av_12 and av_123 and return the resulting tiling. This
@@ -73,46 +135,34 @@ class Sliding:
         c2: int,
         g_map: Optional[Callable[[GriddedPerm], GriddedPerm]] = None,
         g_inv: Optional[Callable[[GriddedPerm], GriddedPerm]] = None,
-    ):
-        """Swap (c1,c2) if column is either one."""
+    ) -> TrackingAssumption:
+        """Return the assumption with its cells in columns c1 and c2 swapped.
+
+        A slide swaps the numbers of points in its two columns, so a cell of the
+        assumption in one moves to the other. The assumption keeps its class: a
+        component assumption stays one, and `slidable_pairs` offers only the slides
+        that keep what it counts. If g_map and g_inv are given, each gridded perm is
+        mapped by g_map before the swap and by g_inv after it.
+
+        Examples:
+            >>> from tilings.assumptions import SumComponentAssumption
+            >>> assumption = SumComponentAssumption.from_cells([(1, 0)])
+            >>> Sliding.slide_assumption(assumption, 1, 2)
+            SumComponentAssumption((GriddedPerm((0,), ((2, 0),)),))
+        """
+
+        def swap_columns(gp: GriddedPerm) -> GriddedPerm:
+            column = gp.pos[0][0]
+            if column == c1:
+                column = c2
+            elif column == c2:
+                column = c1
+            return GriddedPerm(gp.patt, ((column, 0),))
+
         if g_map is None or g_inv is None:
-            return TrackingAssumption(
-                (
-                    GriddedPerm(
-                        gp.patt,
-                        (
-                            (
-                                (
-                                    c2
-                                    if gp.pos[0][0] == c1
-                                    else (c1 if gp.pos[0][0] == c2 else gp.pos[0][0])
-                                ),
-                                0,
-                            ),
-                        ),
-                    )
-                    for gp in assumption.gps
-                )
-            )
-        return TrackingAssumption(
-            (
-                g_inv(
-                    GriddedPerm(
-                        gp.patt,
-                        (
-                            (
-                                (
-                                    c2
-                                    if gp.pos[0][0] == c1
-                                    else (c1 if gp.pos[0][0] == c2 else gp.pos[0][0])
-                                ),
-                                0,
-                            ),
-                        ),
-                    )
-                )
-                for gp in (g_map(_gp) for _gp in assumption.gps)
-            )
+            return assumption.__class__(swap_columns(gp) for gp in assumption.gps)
+        return assumption.__class__(
+            g_inv(swap_columns(g_map(gp))) for gp in assumption.gps
         )
 
     @staticmethod

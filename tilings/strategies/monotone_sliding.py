@@ -8,6 +8,7 @@ from comb_spec_searcher.strategies.rule import EquivalencePathRule
 from permuta import Perm
 from tilings import GriddedPerm, Tiling
 from tilings.algorithms import Fusion
+from tilings.assumptions import ComponentAssumption
 
 from .symmetry import TilingRotate90, TilingRotate270
 
@@ -155,6 +156,14 @@ class MonotoneSlidingFactory(StrategyFactory[Tiling]):
         """
         Return True if the column can be slid.
         """
+        if any(
+            isinstance(assumption, ComponentAssumption)
+            for assumption in comb_class.assumptions
+        ):
+            # A slide's rule is counted by equinumerosity, with no map of the
+            # points, so nothing shows that it keeps what a component assumption
+            # counts: checked by brute force, many such rules miscount.
+            return False
         local_cells = (
             comb_class.cell_basis()[(col, 0)][0],
             comb_class.cell_basis()[(col + 1, 0)][0],
