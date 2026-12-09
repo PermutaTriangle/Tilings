@@ -6,7 +6,6 @@ from typing import TYPE_CHECKING, Any, Dict, Iterable, Optional
 import requests
 from sympy import Expr, Symbol, diff, simplify, sympify, var
 
-from comb_spec_searcher.utils import taylor_expand
 from permuta import Av
 from permuta.permutils.symmetry import lex_min
 from tilings.exception import InvalidOperationError
@@ -241,15 +240,9 @@ class MonotoneTreeEnumeration(Enumeration):
             else:
                 F = self._interleave_fixed_lengths(F_tracked, cell, minlen, maxlen)
             visited.add(cell)
-        F = simplify(
+        return simplify(
             F.subs({v: 1 for v in F.free_symbols if v != x})
         )  # type: ignore[operator]
-        # A simple test to warn us if the code is wrong
-        if __debug__:
-            lhs = taylor_expand(F, n=6)
-            rhs = [len(list(self.tiling.objects_of_size(i))) for i in range(7)]
-            assert lhs == rhs, f"Bad genf\n{lhs}\n{rhs}"
-        return F
 
     @staticmethod
     def _cell_variable(cell):

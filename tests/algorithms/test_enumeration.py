@@ -6,6 +6,7 @@ import sympy
 from comb_spec_searcher.utils import taylor_expand
 from tilings import GriddedPerm, Tiling
 from tilings.algorithms import LocalEnumeration, MonotoneTreeEnumeration
+from tilings.assumptions import TrackingAssumption
 from tilings.exception import InvalidOperationError
 
 
@@ -275,6 +276,15 @@ class TestMonotoneTreeEnumeration(CommonTest):
         print(t)
         assert enum.verified()
         assert sympy.simplify(enum.get_genf() - sympy.sympify("1/(1-2*x)")) == 0
+
+    def test_marked_tree_requires_expansion(self, enum_verified):
+        marked = enum_verified.tiling.add_assumption(
+            TrackingAssumption.from_cells([(0, 0)])
+        )
+        enum = MonotoneTreeEnumeration(marked)
+        assert enum.verified()
+        with pytest.raises(NotImplementedError, match="extra parameters"):
+            enum.get_genf()
 
     def test_with_finite_monotone_cell(self):
         t = Tiling(
