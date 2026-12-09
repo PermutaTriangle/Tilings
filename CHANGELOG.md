@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 ## [Unreleased]
 
 ### Changed
+- Monotone-tree GF generation leaves coefficient checks to specification validation.
 - Minimum Python version is now 3.11; CPython and PyPy 3.10 are no longer supported.
 - Python 3.15 is the primary version for linting, packaging, and cross-platform
   tests, with compatibility tests for CPython 3.11 through 3.14.
@@ -17,7 +18,6 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 - Required CI coverage for stable PyPy 3.12 alongside PyPy 3.11.
 
 ### Fixed
-- Monotone-tree generating functions retain the markers for points in tracked cells.
 - Component removal equations now multiply parent markers that share a child
   parameter and preserve swaps between distinct parameters.
 - Named one-cell generating functions retain their size argument for substitution and equation checks.

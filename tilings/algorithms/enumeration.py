@@ -4,25 +4,10 @@ from itertools import chain
 from typing import TYPE_CHECKING, Any, Dict, Iterable, Optional
 
 import requests
-from sympy import (
-    Expr,
-    Pow,
-    Symbol,
-    collect,
-    default_sort_key,
-    diff,
-    expand_mul,
-    factor,
-    factor_terms,
-    simplify,
-    sympify,
-    var,
-)
+from sympy import Expr, Symbol, diff, simplify, sympify, var
 
-from comb_spec_searcher.utils import taylor_expand
 from permuta import Av
 from permuta.permutils.symmetry import lex_min
-from tilings.assumptions import ComponentAssumption
 from tilings.exception import InvalidOperationError
 from tilings.griddedperm import GriddedPerm
 from tilings.misc import is_tree
@@ -216,28 +201,14 @@ class MonotoneTreeEnumeration(Enumeration):
         col_cells = self.tiling.cells_in_col(cell[0])
         return (c for c in visited if (c in row_cells or c in col_cells))
 
-    def _cell_weights(self):
-        """Return the product of the tracking markers for each active cell."""
-        cell_weights = {
-            self._cell_variable(cell): 1 for cell in self.tiling.active_cells
-        }
-        for assumption in self.tiling.assumptions:
-            if isinstance(assumption, ComponentAssumption) or any(
-                len(gp) != 1 for gp in assumption.gps
-            ):
-                raise NotImplementedError(
-                    "Monotone trees only support marking points in cells"
-                )
-            marker = Symbol(self.tiling.get_assumption_parameter(assumption))
-            for cell in assumption.get_cells():
-                cell_weights[self._cell_variable(cell)] *= marker
-        return cell_weights
-
     def get_genf(self, **kwargs) -> Any:
         # pylint: disable=too-many-locals
         if not self.verified():
             raise InvalidOperationError("The tiling is not verified")
-        cell_weights = self._cell_weights()
+        if self.tiling.extra_parameters:
+            raise NotImplementedError(
+                "Not implemented monotone verified with extra parameters."
+            )
         try:
             start = next(
                 c
@@ -269,39 +240,9 @@ class MonotoneTreeEnumeration(Enumeration):
             else:
                 F = self._interleave_fixed_lengths(F_tracked, cell, minlen, maxlen)
             visited.add(cell)
-        F = F.subs(cell_weights)
-        radicals = []
-        if self.tiling.assumptions and F.is_Add:
-            radicals = sorted(
-                (p for p in F.atoms(Pow) if p.exp.is_Rational and not p.exp.is_Integer),
-                key=default_sort_key,
-            )
-        if radicals:
-            F = self._simplify_marked_sum(F, radicals)
-            if __debug__:
-                # Truncate before expanding the marker coefficients. Forming a
-                # common denominator of all the radicals can be very expensive.
-                lhs = F.series(x, 0, 7).removeO().expand()
-                counts = self.tiling.initial_conditions(6)
-                rhs = sum(c * x**n for n, c in enumerate(counts)).expand()
-                assert lhs == rhs, f"Bad genf\n{lhs}\n{rhs}"
-            return F
-
-        F = simplify(F)
-        if __debug__:
-            lhs = taylor_expand(F, n=6)
-            rhs = self.tiling.initial_conditions(6)
-            assert lhs == rhs, f"Bad genf\n{lhs}\n{rhs}"
-        return F
-
-    def _simplify_marked_sum(self, genf, radicals):
-        # A bounded marker gives a polynomial with a combinatorial meaning
-        # for each coefficient. Otherwise group the fractional powers.
-        markers = [Symbol(k) for k in self.tiling.extra_parameters]
-        groups = [marker for marker in markers if genf.is_polynomial(marker)]
-        if groups:
-            return collect(expand_mul(genf), groups, factor)
-        return factor_terms(collect(expand_mul(genf), radicals, factor))
+        return simplify(
+            F.subs({v: 1 for v in F.free_symbols if v != x})
+        )  # type: ignore[operator]
 
     @staticmethod
     def _cell_variable(cell):

@@ -6,7 +6,7 @@ import sympy
 from comb_spec_searcher.utils import taylor_expand
 from tilings import GriddedPerm, Tiling
 from tilings.algorithms import LocalEnumeration, MonotoneTreeEnumeration
-from tilings.assumptions import SumComponentAssumption, TrackingAssumption
+from tilings.assumptions import TrackingAssumption
 from tilings.exception import InvalidOperationError
 
 
@@ -277,6 +277,15 @@ class TestMonotoneTreeEnumeration(CommonTest):
         assert enum.verified()
         assert sympy.simplify(enum.get_genf() - sympy.sympify("1/(1-2*x)")) == 0
 
+    def test_marked_tree_requires_expansion(self, enum_verified):
+        marked = enum_verified.tiling.add_assumption(
+            TrackingAssumption.from_cells([(0, 0)])
+        )
+        enum = MonotoneTreeEnumeration(marked)
+        assert enum.verified()
+        with pytest.raises(NotImplementedError, match="extra parameters"):
+            enum.get_genf()
+
     def test_with_finite_monotone_cell(self):
         t = Tiling(
             obstructions=[
@@ -425,87 +434,3 @@ class TestMonotoneTreeEnumeration(CommonTest):
         expected_enum = [0, 1, 5, 17, 50, 138, 370, 979, 2575, 6755, 17700]
         assert enum.verified()
         assert taylor_expand(enum.get_genf()) == expected_enum
-
-    @pytest.mark.parametrize("mark_bottom_row", [False, True])
-    def test_marked_corner(self, mark_bottom_row):
-        left = TrackingAssumption.from_cells([(0, 0)])
-        bottom = TrackingAssumption.from_cells([(0, 0), (1, 0)])
-        tiling = Tiling(
-            obstructions=[
-                GriddedPerm.single_cell((0,), (0, 1)),
-                GriddedPerm.single_cell((1, 0), (0, 0)),
-                GriddedPerm.single_cell((1, 0), (1, 0)),
-                GriddedPerm.single_cell((1, 0), (1, 1)),
-            ],
-            requirements=[[GriddedPerm.single_cell((0,), (0, 0))]],
-            assumptions=[left, bottom] if mark_bottom_row else [left],
-        )
-        x = sympy.Symbol("x")
-        k = sympy.Symbol(tiling.get_assumption_parameter(left))
-        b = (
-            sympy.Symbol(tiling.get_assumption_parameter(bottom))
-            if mark_bottom_row
-            else 1
-        )
-        expected = 1 / ((1 - x * k * b) * (1 - x) - x * b) - 1 / (1 - x - x * b)
-        assert sympy.cancel(MonotoneTreeEnumeration(tiling).get_genf() - expected) == 0
-
-    def test_marked_tree_keeps_simple_fractions(self, monkeypatch):
-        cell = GriddedPerm.single_cell
-        cells = [(0, 0), (1, 0), (2, 0)]
-        marker = TrackingAssumption.from_cells(cells[:1])
-        tiling = Tiling(
-            obstructions=[cell((0, 1), c) for c in cells[:2]]
-            + [cell(p, cells[2]) for p in ((0, 2, 1), (1, 2, 0), (2, 1, 0))],
-            requirements=[[cell((0,), c)] for c in cells],
-        ).add_assumption(marker)
-        x = sympy.Symbol("x")
-        k = sympy.Symbol(tiling.get_assumption_parameter(marker))
-        monkeypatch.setattr(Tiling, "get_genf", lambda seed: x / (x - 1) ** 2)
-        gf = MonotoneTreeEnumeration(tiling).get_genf()
-        # The four inclusion-exclusion terms are individually cheap to expand.
-        expected = (
-            x / (k * x + 2 * x - 1) ** 2
-            - x / (k * x + x - 1) ** 2
-            - x / (2 * x - 1) ** 2
-            + x / (x - 1) ** 2
-        )
-        assert gf.is_Add and len(gf.args) == 4
-        assert sympy.cancel(gf - expected) == 0
-
-    def test_marked_catalan_tree(self, monkeypatch):
-        cell = GriddedPerm.single_cell
-        marker = TrackingAssumption.from_cells([(1, 0), (1, 1)])
-        tiling = Tiling(
-            obstructions=[
-                cell((0,), (0, 0)),
-                cell((0, 1), (1, 0)),
-                cell((1, 0), (1, 1)),
-                cell((0, 2, 1), (0, 1)),
-            ],
-            requirements=[[cell((0, 1), (1, 1))], [cell((1, 0), (1, 0))]],
-        ).add_assumption(marker)
-        x = sympy.Symbol("x")
-        k = sympy.Symbol(tiling.get_assumption_parameter(marker))
-
-        def catalan(start):
-            assert start == Tiling.from_string("021")
-            return (1 - sympy.sqrt(1 - 4 * x)) / (2 * x)
-
-        monkeypatch.setattr(Tiling, "get_genf", catalan)
-        gf = MonotoneTreeEnumeration(tiling).get_genf()
-        # The size-seven distribution counts points in both marked cells.
-        size_seven = gf.series(x, 0, 8).removeO().expand().coeff(x, 7)
-        assert size_seven == 112 * k**7 + 200 * k**6 + 320 * k**5 + 300 * k**4
-
-    @pytest.mark.parametrize(
-        "assumption",
-        [
-            SumComponentAssumption.from_cells([(0, 0)]),
-            TrackingAssumption([GriddedPerm.single_cell((1, 0), (0, 0))]),
-        ],
-    )
-    def test_unsupported_markings(self, enum_verified, assumption):
-        tiling = enum_verified.tiling.add_assumption(assumption)
-        with pytest.raises(NotImplementedError):
-            MonotoneTreeEnumeration(tiling).get_genf()
