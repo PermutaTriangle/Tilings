@@ -1,0 +1,174 @@
+"""
+The specifications that one by one verification reads from PermPAL. The tests give
+PermPAL's answers themselves, so that they do not depend on the site.
+"""
+
+import json
+from types import SimpleNamespace
+
+import pytest
+import requests
+
+from comb_spec_searcher import CombinatorialSpecification
+from comb_spec_searcher.exception import InvalidOperationError, StrategyDoesNotApply
+from tilings import GriddedPerm, Tiling, TrackingAssumption
+from tilings.strategies import BasicVerificationStrategy, OneByOneVerificationStrategy
+from tilings.tilescope import TileScope, TileScopePack
+
+
+def saved_specification(basis, pack):
+    """
+    Return the class's tiling and a specification of it, as it is saved.
+    """
+    tiling = Tiling.from_string(basis)
+    pack = pack.add_verification(BasicVerificationStrategy(), replace=True)
+    return tiling, TileScope(tiling, pack).auto_search().to_jsonable()
+
+
+def older_form(saved):
+    """
+    Return the saved specification without the obstructions that a new tiling
+    infers from a requirement list of several gridded permutations.
+    """
+    if isinstance(saved, list):
+        return [older_form(item) for item in saved]
+    if not isinstance(saved, dict):
+        return saved
+    if saved.get("comb_class") != "Tiling":
+        return {key: older_form(value) for key, value in saved.items()}
+    tiling = Tiling.from_dict(saved)
+    obstructions = list(tiling.obstructions)
+    if any(len(requirement) > 1 for requirement in tiling.requirements):
+        for ob in tiling.obstructions:
+            others = [other for other in obstructions if other != ob]
+            if len(ob) > 1 and Tiling(others, tiling.requirements) == tiling:
+                obstructions = others
+    return dict(saved, obstructions=[ob.to_jsonable() for ob in obstructions])
+
+
+def with_empty_row(saved):
+    """
+    Return the saved rule with an empty row above the lowest row of its tilings.
+    """
+    if isinstance(saved, list):
+        return [with_empty_row(item) for item in saved]
+    if not isinstance(saved, dict):
+        return saved
+    return {
+        key: (
+            [[column, row + 1 if row else 0] for column, row in value]
+            if key == "pos"
+            else with_empty_row(value)
+        )
+        for key, value in saved.items()
+    }
+
+
+def assert_counts(tiling):
+    strategy = OneByOneVerificationStrategy()
+    for size in range(6):
+        expected = sum(1 for _ in tiling.objects_of_size(size))
+        assert strategy.get_terms(tiling, size)[()] == expected
+
+
+@pytest.fixture(name="permpal")
+def permpal_fixture(monkeypatch):
+    """
+    Return a function that sets the specifications in PermPAL's answers.
+    """
+
+    def set_answer(*specifications):
+        answer = json.dumps(
+            {"specs_and_eqs": [{"spec_json": spec} for spec in specifications]}
+        )
+        response = SimpleNamespace(status_code=200, json=lambda: json.loads(answer))
+        monkeypatch.setattr(requests, "get", lambda uri, timeout: response)
+
+    return set_answer
+
+
+@pytest.fixture(name="schroder")
+def schroder_fixture():
+    """
+    Return the tiling and a saved specification of a class that no pack suits.
+    """
+    return saved_specification("0231_2031", TileScopePack.point_placements())
+
+
+@pytest.mark.parametrize(
+    "basis, pack, error",
+    [
+        (
+            "0321_2301",
+            TileScopePack.insertion_point_placements(),
+            StrategyDoesNotApply,
+        ),
+        (
+            "0231_1032_2130",
+            TileScopePack.insertion_row_and_col_placements(),
+            AssertionError,
+        ),
+    ],
+)
+def test_older_form(permpal, basis, pack, error):
+    tiling, saved = saved_specification(basis, pack)
+    older = older_form(saved)
+    permpal(older)
+    with pytest.raises(error):
+        CombinatorialSpecification.from_dict(older)
+    assert_counts(tiling)
+    assert_counts(tiling.reverse())
+
+
+def test_saved_form_comes_first(permpal, schroder):
+    """
+    A path of rules may go through a tiling with an empty row. The specification
+    loads as it is saved, and is refused once its tilings are simplified.
+    """
+    tiling, saved = schroder
+    path = next(rule for rule in saved["rules"] if len(rule.get("rules", [])) == 2)
+    path["rules"][1] = with_empty_row(path["rules"][1])
+    permpal(saved)
+    assert_counts(tiling)
+
+
+def test_empty_row_is_not_removed(permpal, schroder):
+    """
+    A saved strategy names cells by their place in the saved tiling. It is wrong if
+    a row below them is removed from the tiling.
+    """
+    tiling, saved = schroder
+    index = next(
+        index
+        for index, rule in enumerate(saved["rules"])
+        if [gp["pos"] for gp in rule.get("strategy", {}).get("gps", [])] == [((0, 1),)]
+    )
+    saved["rules"][index] = with_empty_row(saved["rules"][index])
+    permpal(saved)
+    with pytest.raises(InvalidOperationError):
+        OneByOneVerificationStrategy().get_specification(tiling)
+
+
+def test_next_specification(permpal, schroder):
+    tiling, saved = schroder
+    permpal(dict(saved, rules=saved["rules"][1:]), saved)
+    assert_counts(tiling)
+
+
+@pytest.mark.parametrize("number", range(3))
+def test_no_specification_loads(permpal, schroder, number):
+    tiling, saved = schroder
+    permpal(*[dict(saved, rules=saved["rules"][1:])] * number)
+    with pytest.raises(InvalidOperationError):
+        OneByOneVerificationStrategy().get_specification(tiling)
+
+
+def test_simplified_tiling_keeps_its_parts():
+    tiling = Tiling(
+        [GriddedPerm((0, 1), ((0, 0), (0, 0))), GriddedPerm((1, 0), ((1, 0), (1, 0)))],
+        [[GriddedPerm((0,), ((0, 0),)), GriddedPerm((0,), ((1, 0),))]],
+        [TrackingAssumption.from_cells([(1, 0)])],
+    )
+    # pylint: disable-next=protected-access
+    simplify = OneByOneVerificationStrategy._simplify_saved_tilings
+    assert Tiling.from_dict(simplify(tiling.to_jsonable())) == tiling

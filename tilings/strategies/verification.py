@@ -1,4 +1,5 @@
 from collections import Counter, defaultdict
+from copy import deepcopy
 from functools import reduce
 from itertools import chain
 from operator import mul
@@ -238,16 +239,76 @@ class OneByOneVerificationStrategy(BasisAwareVerificationStrategy):
         super().__init__(basis, symmetry, ignore_parent)
         self._spec: Dict[Tiling, CombinatorialSpecification] = {}
 
-    @staticmethod
-    def _spec_from_permpal(tiling: Tiling) -> CombinatorialSpecification:
+    @classmethod
+    def _spec_from_permpal(cls, tiling: Tiling) -> CombinatorialSpecification:
+        """
+        Return the first of PermPAL's specifications of the tiling's class that
+        loads, as it is saved or once its tilings are simplified.
+
+        An `InvalidOperationError` is raised if PermPAL has none that does.
+        """
         basis = [ob.patt for ob in tiling.obstructions]
         basis_str = "_".join(map(str, lex_min(basis)))
         uri = f"https://permpal.com/perms/raw_data_json/basis/{basis_str}"
         request = requests.get(uri, timeout=10)
         if request.status_code == 404:
             raise InvalidOperationError("Can't find spec for one by one verified rule.")
-        data = request.json()
-        spec_json = data["specs_and_eqs"][0]["spec_json"]
+        for entry in request.json()["specs_and_eqs"]:
+            for fresh_copy in (deepcopy, cls._simplify_saved_tilings):
+                try:
+                    return cls._load_spec(fresh_copy(entry["spec_json"]), tiling)
+                except (AssertionError, StrategyDoesNotApply):
+                    continue
+        raise InvalidOperationError(f"No spec of Av({basis_str}) from PermPAL loads.")
+
+    @classmethod
+    def _simplify_saved_tilings(cls, saved: Any) -> Any:
+        """
+        Return a copy of a saved specification with each of its tilings simplified.
+
+        An older version may have saved a tiling without an obstruction that a new
+        tiling infers from its requirements. The rules built today then have children
+        that are not in the saved specification.
+
+        A `StrategyDoesNotApply` is raised if a tiling loses a row or a column, as
+        the saved strategies would then name the wrong cells.
+
+        Examples:
+
+            >>> tiling = Tiling(
+            ...     [GriddedPerm((0, 1, 2), ((0, 0), (0, 0), (1, 1)))],
+            ...     [[GriddedPerm((0,), ((1, 1),))]],
+            ...     simplify=False,
+            ... )
+            >>> saved = {"root": tiling.to_jsonable(), "rules": []}
+            >>> simplify = OneByOneVerificationStrategy._simplify_saved_tilings
+            >>> [str(ob) for ob in tiling.obstructions if len(ob) > 1]
+            ['012: (0, 0), (0, 0), (1, 1)']
+            >>> root = Tiling.from_dict(simplify(saved)["root"])
+            >>> [str(ob) for ob in root.obstructions if len(ob) > 1]
+            ['01: (0, 0), (0, 0)']
+        """
+        if isinstance(saved, list):
+            return [cls._simplify_saved_tilings(item) for item in saved]
+        if not isinstance(saved, dict):
+            return saved
+        if saved.get("comb_class") != "Tiling":
+            return {
+                key: cls._simplify_saved_tilings(value) for key, value in saved.items()
+            }
+        tiling = Tiling.from_dict(saved)
+        simplified = Tiling(
+            tiling.obstructions, tiling.requirements, tiling.assumptions
+        )
+        if simplified.dimensions != tiling.dimensions:
+            raise StrategyDoesNotApply("a saved tiling loses a row or a column")
+        return simplified.to_jsonable()
+
+    @staticmethod
+    def _load_spec(spec_json: dict, tiling: Tiling) -> CombinatorialSpecification:
+        """
+        Return the saved specification, with the tiling's class as its root.
+        """
         spec = cast(
             CombinatorialSpecification, CombinatorialSpecification.from_dict(spec_json)
         )
