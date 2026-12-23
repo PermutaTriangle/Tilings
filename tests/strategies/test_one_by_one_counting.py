@@ -212,7 +212,7 @@ class TestOneByOneCounting:
             lambda: strategy.get_objects(tiling, 3),
             lambda: strategy.get_genf(tiling),
         ):
-            with pytest.raises(StrategyDoesNotApply):
+            with pytest.raises(StrategyDoesNotApply, match="not 1x1 verified"):
                 compute()
 
     def test_monotone_tree(self):
