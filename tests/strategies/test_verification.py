@@ -1276,11 +1276,20 @@ class TestOneByOneCounting:
             assert sympy.expand(difference).coeff(x, n) == 0
 
     @pytest.mark.parametrize(
-        "assumption", [SumComponentAssumption, SkewComponentAssumption]
+        "assumptions",
+        [
+            [SumComponentAssumption.from_cells([(0, 0)])],
+            [SkewComponentAssumption.from_cells([(0, 0)])],
+            [
+                TrackingAssumption.from_cells([(0, 0)]),
+                TrackingAssumption([GriddedPerm.single_cell((0, 1), (0, 0))]),
+            ],
+        ],
+        ids=["sum components", "skew components", "points and 01s"],
     )
     @pytest.mark.parametrize("basis", ["021", SCHRODER, "012"])
-    def test_components_are_not_counted(self, basis, assumption):
-        tiling = self.one_by_one(basis, "a point", assumption)
+    def test_only_points_are_counted(self, basis, assumptions):
+        tiling = self.one_by_one(basis, "a point").add_assumptions(assumptions)
         strategy = OneByOneVerificationStrategy()
         for compute in (
             lambda: strategy.get_terms(tiling, 3),
