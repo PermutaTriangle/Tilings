@@ -26,8 +26,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   by an older version, whose tilings can lack obstructions that a new tiling infers.
   A specification that does not load as it is saved is loaded with its tilings
   simplified. Each specification that PermPAL has of the class is tried, and an
-  `InvalidOperationError` is raised if none loads. An `AssertionError` was raised if
-  the first did not load.
+  `InvalidOperationError` is raised if none loads. Only the first was tried, as it
+  is saved, and most often ended in an `AssertionError` if it did not load.
 
 ## [4.1.0] - 2026-01-15
 ### Changed
