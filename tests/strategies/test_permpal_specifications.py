@@ -163,8 +163,10 @@ def test_no_specification_loads(permpal, schroder, number):
 
 
 class TestSimplifySavedTilings:
-    # pylint: disable-next=protected-access
-    simplify = staticmethod(OneByOneVerificationStrategy._simplify_saved_tilings)
+    @staticmethod
+    def simplify(saved):
+        # pylint: disable-next=protected-access
+        return OneByOneVerificationStrategy._simplify_saved_tilings(saved)
 
     def test_every_part_is_kept(self):
         tiling = Tiling(
