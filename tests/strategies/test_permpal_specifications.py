@@ -46,22 +46,21 @@ def older_form(saved):
     return dict(saved, obstructions=[ob.to_jsonable() for ob in obstructions])
 
 
-def with_empty_row(saved):
+def with_empty_row(saved, is_cells=False):
     """
     Return the saved rule with an empty row above the lowest row of its tilings.
     """
-    if isinstance(saved, list):
-        return [with_empty_row(item) for item in saved]
-    if not isinstance(saved, dict):
+    if isinstance(saved, dict):
+        return {
+            key: with_empty_row(value, key in ("pos", "partition"))
+            for key, value in saved.items()
+        }
+    if not isinstance(saved, (list, tuple)):
         return saved
-    return {
-        key: (
-            [[column, row + 1 if row else 0] for column, row in value]
-            if key == "pos"
-            else with_empty_row(value)
-        )
-        for key, value in saved.items()
-    }
+    if is_cells and saved and isinstance(saved[0], int):
+        column, row = saved
+        return [column, row + 1 if row else 0]
+    return [with_empty_row(item, is_cells) for item in saved]
 
 
 def assert_counts(tiling):
@@ -134,14 +133,14 @@ def test_saved_form_comes_first(permpal, schroder):
 
 def test_empty_row_is_not_removed(permpal, schroder):
     """
-    A saved strategy names cells by their place in the saved tiling. It is wrong if
-    a row below them is removed from the tiling.
+    A saved strategy names cells by their place in the saved tiling. With the row
+    removed, the two factors here would be the empty permutation and the class.
     """
     tiling, saved = schroder
     index = next(
         index
         for index, rule in enumerate(saved["rules"])
-        if [gp["pos"] for gp in rule.get("strategy", {}).get("gps", [])] == [((0, 1),)]
+        if len(rule.get("strategy", {}).get("partition", [])) == 2
     )
     saved["rules"][index] = with_empty_row(saved["rules"][index])
     permpal(saved)
