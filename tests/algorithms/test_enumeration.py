@@ -4,7 +4,7 @@ import pytest
 import sympy
 
 from comb_spec_searcher.utils import taylor_expand
-from tilings import GriddedPerm, Tiling
+from tilings import GriddedPerm, Tiling, TrackingAssumption
 from tilings.algorithms import LocalEnumeration, MonotoneTreeEnumeration
 from tilings.exception import InvalidOperationError
 
@@ -155,6 +155,21 @@ class TestLocalEnumeration(CommonTest):
 
     def test_no_req_option(self, enum_no_req):
         assert not enum_no_req.verified()
+
+    def test_1x1_with_points_tracked(self):
+        x, k_0 = sympy.symbols("x k_0")
+        untracked = Tiling.from_string("01_10")
+        tiling = untracked.add_assumption(TrackingAssumption.from_cells([(0, 0)]))
+        assert LocalEnumeration(tiling).get_genf() == 1 + k_0 * x
+
+    def test_1x1_with_points_tracked_and_a_known_function(self):
+        """The function given for the untracked tiling is put in terms of x k_0."""
+        x, k_0 = sympy.symbols("x k_0")
+        F = sympy.Function("F")
+        untracked = Tiling.from_string("012")
+        tiling = untracked.add_assumption(TrackingAssumption.from_cells([(0, 0)]))
+        genf = LocalEnumeration(tiling).get_genf(funcs={untracked: F(x)})
+        assert genf == F(k_0 * x)
 
 
 class TestMonotoneTreeEnumeration(CommonTest):

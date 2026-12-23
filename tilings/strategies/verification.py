@@ -25,8 +25,13 @@ from permuta.permutils import (
 )
 from tilings import GriddedPerm, Tiling
 from tilings.algorithms import locally_factorable_shift
-from tilings.algorithms.enumeration import LocalEnumeration, MonotoneTreeEnumeration
-from tilings.assumptions import ComponentAssumption, TrackingAssumption
+from tilings.algorithms.enumeration import (
+    LocalEnumeration,
+    MonotoneTreeEnumeration,
+    check_points_are_tracked,
+    track_points,
+)
+from tilings.assumptions import ComponentAssumption
 from tilings.strategies import (
     DetectComponentsStrategy,
     FactorFactory,
@@ -133,6 +138,8 @@ class OneByOneVerificationRule(VerificationRule[Tiling, GriddedPerm]):
         get_function: Callable[[Tiling], Function],
         funcs: Optional[Dict[Tiling, Function]] = None,
     ) -> Eq:
+        if self.comb_class.assumptions:
+            check_points_are_tracked(self.comb_class)
         # Find the minimal polynomial for the underlying class
         basis = [ob.patt for ob in self.comb_class.obstructions]
         basis_str = "_".join(map(str, lex_min(basis)))
@@ -276,12 +283,66 @@ class OneByOneVerificationStrategy(BasisAwareVerificationStrategy):
                 self._spec[comb_class] = self._spec_from_permpal(comb_class)
         return self._spec[comb_class]
 
-    def get_complement_spec(self, tiling: Tiling) -> CombinatorialSpecification:
+    @staticmethod
+    def _complement(tiling: Tiling) -> Tiling:
+        """
+        Return the tiling that avoids the requirement of the given tiling.
+
+        Examples:
+            >>> tiling = Tiling.from_perms([Perm((0, 2, 1))], [[Perm((0, 1))]])
+            >>> complement = OneByOneVerificationStrategy._complement(tiling)
+            >>> complement == Tiling.from_string("01")
+            True
+        """
         assert len(tiling.requirements) == 1
-        complement = tiling.remove_requirement(tiling.requirements[0]).add_obstructions(
-            tiling.requirements[0]
+        requirement = tiling.requirements[0]
+        return tiling.remove_requirement(requirement).add_obstructions(requirement)
+
+    def get_complement_spec(self, tiling: Tiling) -> CombinatorialSpecification:
+        """
+        Return the specification of the tiling that avoids the requirement of the
+        given tiling.
+
+        Examples:
+            >>> tiling = Tiling.from_perms([Perm((0, 2, 1))], [[Perm((0, 1))]])
+            >>> spec = OneByOneVerificationStrategy().get_complement_spec(tiling)
+            >>> spec.root == Tiling.from_string("01")
+            True
+        """
+        return self.get_specification(self._complement(tiling))
+
+    def _spec_ignores_requirement(self, comb_class: Tiling) -> bool:
+        """
+        Return True if the specification leaves out the tiling's requirement, as
+        those from PermPAL do. It then counts the tiling's complement as well.
+
+        Examples:
+            >>> tiling = Tiling.from_perms([Perm((0, 2, 1))], [[Perm((0, 1))]])
+            >>> OneByOneVerificationStrategy()._spec_ignores_requirement(tiling)
+            False
+        """
+        return (
+            bool(comb_class.requirements)
+            and self.get_specification(comb_class).root != comb_class
         )
-        return self.get_specification(complement)
+
+    def _untracked(self, comb_class: Tiling) -> Tiling:
+        """
+        Return the tiling without its assumption, which must track its points.
+
+        Examples:
+            >>> from tilings import TrackingAssumption
+            >>> tiling = Tiling.from_string("021")
+            >>> tracked = tiling.add_assumption(
+            ...     TrackingAssumption.from_cells([(0, 0)])
+            ... )
+            >>> OneByOneVerificationStrategy()._untracked(tracked) == tiling
+            True
+        """
+        if not self.verified(comb_class):
+            raise StrategyDoesNotApply("tiling not 1x1 verified")
+        check_points_are_tracked(comb_class)
+        return comb_class.remove_assumptions()
 
     def pack(self, comb_class: Tiling) -> StrategyPack:
         if any(isinstance(ass, ComponentAssumption) for ass in comb_class.assumptions):
@@ -353,67 +414,90 @@ class OneByOneVerificationStrategy(BasisAwareVerificationStrategy):
     def get_genf(
         self, comb_class: Tiling, funcs: Optional[Dict[Tiling, Function]] = None
     ) -> Any:
+        """
+        Return the generating function of the tiling. If its points are tracked,
+        `k_0` counts them.
+
+        Examples:
+            >>> from tilings import TrackingAssumption
+            >>> tiling = Tiling.from_string("01").add_assumption(
+            ...     TrackingAssumption.from_cells([(0, 0)])
+            ... )
+            >>> OneByOneVerificationStrategy().get_genf(tiling)
+            -1/(k_0*x - 1)
+        """
         if not self.verified(comb_class):
             raise StrategyDoesNotApply("tiling not 1x1 verified")
+        if comb_class.assumptions:
+            return track_points(self.get_genf(self._untracked(comb_class), funcs))
         if len(comb_class.obstructions) == 1 and comb_class.obstructions[0] in (
             GriddedPerm.single_cell((0, 1, 2), (0, 0)),
             GriddedPerm.single_cell((2, 1, 0), (0, 0)),
         ):
             return LocalEnumeration(comb_class).get_genf(funcs=funcs)
         try:
-            return super().get_genf(comb_class, funcs)
+            genf = super().get_genf(comb_class, funcs)
         except InvalidOperationError:
             return LocalEnumeration(comb_class).get_genf(funcs=funcs)
+        if self._spec_ignores_requirement(comb_class):
+            genf -= self.get_genf(self._complement(comb_class), funcs)
+        return genf
 
     def formal_step(self) -> str:
         return "tiling is a subclass of the original tiling"
 
     def get_terms(self, comb_class: Tiling, n: int) -> Terms:
-        terms = super().get_terms(comb_class.remove_assumptions(), n)
-        if (
-            comb_class.requirements
-            and self.get_specification(comb_class).root != comb_class
-        ):
-            if len(comb_class.requirements) == 1:
-                comp_spec = self.get_complement_spec(comb_class.remove_assumptions())
-            else:
-                raise NotImplementedError(
-                    "Not implemented counting for one by one with two or more reqs"
-                )
-            comp_terms = comp_spec.get_terms(n)
-            terms = Counter({tuple(): terms[tuple()] - comp_terms[tuple()]})
+        """
+        Return the number of gridded permutations of size n on the tiling. If its
+        points are tracked, the number is under their count, n.
+
+        Examples:
+            >>> from tilings import TrackingAssumption
+            >>> tiling = Tiling.from_string("021").add_assumption(
+            ...     TrackingAssumption.from_cells([(0, 0)])
+            ... )
+            >>> OneByOneVerificationStrategy().get_terms(tiling, 3)
+            Counter({(3,): 5})
+        """
         if comb_class.assumptions:
-            assert comb_class.assumptions == (TrackingAssumption.from_cells([(0, 0)]),)
-            terms = Counter({(n,): terms[tuple()]})
+            terms = self.get_terms(self._untracked(comb_class), n)
+            return Counter({(n,): terms[()]})
+        terms = super().get_terms(comb_class, n)
+        if self._spec_ignores_requirement(comb_class):
+            complement_terms = self.get_complement_spec(comb_class).get_terms(n)
+            terms = Counter({(): terms[()] - complement_terms[()]})
         return terms
 
     def get_objects(self, comb_class: Tiling, n: int) -> Objects:
-        objects = super().get_objects(comb_class, n)
-        if comb_class.requirements:
-            if len(comb_class.requirements) == 1:
-                comp_spec = self.get_complement_spec(comb_class.remove_assumptions())
-            else:
-                raise NotImplementedError(
-                    "Not implemented objects for one by one with two or more reqs"
-                )
-            comp_objects = comp_spec.get_objects(n)
-            objects = defaultdict(
-                list,
-                {
-                    a: list(set(b).difference(comp_objects[a]))
-                    for a, b in objects.items()
-                },
-            )
+        """
+        Return the gridded permutations of size n on the tiling. If its points are
+        tracked, they are under the count of points, n.
 
+        Examples:
+            >>> from tilings import TrackingAssumption
+            >>> tiling = Tiling.from_string("01").add_assumption(
+            ...     TrackingAssumption.from_cells([(0, 0)])
+            ... )
+            >>> dict(OneByOneVerificationStrategy().get_objects(tiling, 2))
+            {(2,): [GriddedPerm((1, 0), ((0, 0), (0, 0)))]}
+        """
         if comb_class.assumptions:
-            assert comb_class.assumptions == (TrackingAssumption.from_cells([(0, 0)]),)
-            objects = defaultdict(list, {(n,): objects[tuple()]})
+            objects = self.get_objects(self._untracked(comb_class), n)
+            return defaultdict(list, {(n,): objects[()]})
+        objects = super().get_objects(comb_class, n)
+        if self._spec_ignores_requirement(comb_class):
+            complement_objects = self.get_complement_spec(comb_class).get_objects(n)
+            avoiding = set(complement_objects[()])
+            objects = defaultdict(
+                list, {(): [gp for gp in objects[()] if gp not in avoiding]}
+            )
         return objects
 
     def random_sample_object_of_size(
         self, comb_class: Tiling, n: int, **parameters: int
     ) -> GriddedPerm:
         if comb_class.assumptions:
+            check_points_are_tracked(comb_class)
             assert (
                 len(comb_class.assumptions) == 1
                 and parameters[
