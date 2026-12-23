@@ -275,7 +275,6 @@ class OneByOneVerificationStrategy(BasisAwareVerificationStrategy):
         the saved strategies would then name the wrong cells.
 
         Examples:
-
             >>> tiling = Tiling(
             ...     [GriddedPerm((0, 1, 2), ((0, 0), (0, 0), (1, 1)))],
             ...     [[GriddedPerm((0,), ((1, 1),))]],
