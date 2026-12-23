@@ -158,16 +158,30 @@ def test_next_specification(permpal, schroder):
 def test_no_specification_loads(permpal, schroder, number):
     tiling, saved = schroder
     permpal(*[dict(saved, rules=saved["rules"][1:])] * number)
-    with pytest.raises(InvalidOperationError):
+    with pytest.raises(InvalidOperationError, match="No spec of Av.0231_2031."):
         OneByOneVerificationStrategy().get_specification(tiling)
 
 
-def test_simplified_tiling_keeps_its_parts():
-    tiling = Tiling(
-        [GriddedPerm((0, 1), ((0, 0), (0, 0))), GriddedPerm((1, 0), ((1, 0), (1, 0)))],
-        [[GriddedPerm((0,), ((0, 0),)), GriddedPerm((0,), ((1, 0),))]],
-        [TrackingAssumption.from_cells([(1, 0)])],
-    )
+class TestSimplifySavedTilings:
     # pylint: disable-next=protected-access
-    simplify = OneByOneVerificationStrategy._simplify_saved_tilings
-    assert Tiling.from_dict(simplify(tiling.to_jsonable())) == tiling
+    simplify = staticmethod(OneByOneVerificationStrategy._simplify_saved_tilings)
+
+    def test_every_part_is_kept(self):
+        tiling = Tiling(
+            [
+                GriddedPerm((0, 1), ((0, 0), (0, 0))),
+                GriddedPerm((1, 0), ((1, 0), (1, 0))),
+            ],
+            [[GriddedPerm((0,), ((0, 0),)), GriddedPerm((0,), ((1, 0),))]],
+            [TrackingAssumption.from_cells([(1, 0)])],
+        )
+        assert Tiling.from_dict(self.simplify(tiling.to_jsonable())) == tiling
+
+    @pytest.mark.parametrize("cells", [[(0, 0), (0, 2)], [(0, 0), (2, 0)]])
+    def test_empty_row_or_column(self, cells):
+        tiling = Tiling(
+            [GriddedPerm.single_cell((0, 1), cell) for cell in cells],
+            remove_empty_rows_and_cols=False,
+        )
+        with pytest.raises(StrategyDoesNotApply, match="loses a row or a column"):
+            self.simplify(tiling.to_jsonable())
