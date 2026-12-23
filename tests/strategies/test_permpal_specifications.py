@@ -64,6 +64,14 @@ def with_empty_row(saved, is_cells=False):
     return [with_empty_row(item, is_cells) for item in saved]
 
 
+def two_step_path(saved):
+    """
+    Return the two rules of the saved specification's first path of two.
+    """
+    paths = (rule.get("rules", []) for rule in saved["rules"])
+    return next(rules for rules in paths if len(rules) == 2)
+
+
 def assert_counts(tiling):
     strategy = OneByOneVerificationStrategy()
     for size in range(6):
@@ -122,12 +130,26 @@ def test_older_form(permpal, basis, pack, error):
 
 def test_saved_form_comes_first(permpal, schroder):
     """
-    A path of rules may go through a tiling with an empty row. The specification
-    loads as it is saved, and is refused once its tilings are simplified.
+    A specification that loads as it is saved is not simplified, here with an
+    obstruction that a new tiling would leave out.
     """
     tiling, saved = schroder
-    path = next(rule for rule in saved["rules"] if len(rule.get("rules", [])) == 2)
-    path["rules"][1] = with_empty_row(path["rules"][1])
+    implied = GriddedPerm.single_cell((1, 2, 0, 3, 4), (2, 1))
+    second_rule = two_step_path(saved)[1]
+    second_rule["comb_class"]["obstructions"].append(implied.to_jsonable())
+    permpal(saved)
+    spec = OneByOneVerificationStrategy().get_specification(tiling)
+    assert json.dumps(spec.to_jsonable()) == json.dumps(saved)
+
+
+def test_path_through_an_empty_row(permpal, schroder):
+    """
+    The specification loads as it is saved, and is refused once its tilings are
+    simplified.
+    """
+    tiling, saved = schroder
+    path = two_step_path(saved)
+    path[1] = with_empty_row(path[1])
     permpal(saved)
     assert_counts(tiling)
 
