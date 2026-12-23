@@ -11,6 +11,7 @@ import requests
 
 from comb_spec_searcher import CombinatorialSpecification
 from comb_spec_searcher.exception import InvalidOperationError, StrategyDoesNotApply
+from comb_spec_searcher.utils import taylor_expand
 from tilings import GriddedPerm, Tiling, TrackingAssumption
 from tilings.strategies import BasicVerificationStrategy, OneByOneVerificationStrategy
 from tilings.tilescope import TileScope, TileScopePack
@@ -73,13 +74,13 @@ def assert_counts(tiling):
 @pytest.fixture(name="permpal")
 def permpal_fixture(monkeypatch):
     """
-    Return a function that sets the specifications in PermPAL's answers.
+    Return a function that sets the specifications in PermPAL's answers, and what
+    else they hold.
     """
 
-    def set_answer(*specifications):
-        answer = json.dumps(
-            {"specs_and_eqs": [{"spec_json": spec} for spec in specifications]}
-        )
+    def set_answer(*specifications, **others):
+        entries = [{"spec_json": spec} for spec in specifications]
+        answer = json.dumps({"specs_and_eqs": entries, **others})
         response = SimpleNamespace(status_code=200, json=lambda: json.loads(answer))
         monkeypatch.setattr(requests, "get", lambda uri, timeout: response)
 
@@ -160,6 +161,19 @@ def test_no_specification_loads(permpal, schroder, number):
     permpal(*[dict(saved, rules=saved["rules"][1:])] * number)
     with pytest.raises(InvalidOperationError, match="No spec of Av.0231_2031."):
         OneByOneVerificationStrategy().get_specification(tiling)
+
+
+def test_generating_function_without_a_specification(permpal, schroder):
+    """
+    The generating function is PermPAL's if none of its specifications loads.
+    """
+    tiling, saved = schroder
+    permpal(
+        dict(saved, rules=saved["rules"][1:]),
+        generating_function_sympy="(3 - x - sqrt(x**2 - 6*x + 1))/2",
+    )
+    genf = OneByOneVerificationStrategy().get_genf(tiling)
+    assert taylor_expand(genf, 5) == [1, 1, 2, 6, 22, 90]
 
 
 class TestSimplifySavedTilings:
