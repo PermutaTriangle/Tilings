@@ -254,6 +254,7 @@ class OneByOneVerificationStrategy(BasisAwareVerificationStrategy):
         if request.status_code == 404:
             raise InvalidOperationError("Can't find spec for one by one verified rule.")
         for entry in request.json()["specs_and_eqs"]:
+            # Loading a specification can empty its saved form, so each try has a copy.
             for fresh_copy in (deepcopy, cls._simplify_saved_tilings):
                 try:
                     return cls._load_spec(fresh_copy(entry["spec_json"]), tiling)
