@@ -27,7 +27,9 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   the specification, `get_genf` was that of the whole class; where a pack gave
   it, `get_objects` had no objects if the points were tracked. An assumption
   that tracks components now raises a `NotImplementedError`.
-- `LocalEnumeration.get_genf` counts the tracked points of a 1x1 tiling.
+- `LocalEnumeration.get_genf` counts the tracked points of a 1x1 tiling. The
+  equation of a one by one verified tiling uses it, and was wrong for one with its
+  points tracked and a requirement of more than a point.
 
 ## [4.1.0] - 2026-01-15
 ### Changed
