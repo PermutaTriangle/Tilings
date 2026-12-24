@@ -24,7 +24,7 @@ from tilings.strategies import (
 from tilings.strategies.obstruction_inferral import ObstructionInferralStrategy
 from tilings.strategies.rearrange_assumption import RearrangeAssumptionStrategy
 from tilings.strategies.row_and_col_separation import RowColumnSeparationStrategy
-from tilings.strategies.symmetry import TilingReverse
+from tilings.strategies.symmetry import TilingComplement, TilingInverse, TilingReverse
 from tilings.tilescope import TileScope, TileScopePack
 
 PACKS = {
@@ -113,6 +113,28 @@ def two_step_path(saved, point=(1, 2)):
 
 def without_a_rule(saved):
     return dict(saved, rules=saved["rules"][1:])
+
+
+def saved_with(tiling, rules):
+    """
+    Return a saved specification of the tiling that has the rules in the given order.
+    """
+    rules = [rule.to_jsonable() for rule in rules]
+    return {"root": tiling.to_jsonable(), "rules": rules}
+
+
+def load_simplified(tiling, saved):
+    # pylint: disable-next=protected-access
+    return OneByOneVerificationStrategy._load_simplified_spec(saved, tiling)
+
+
+def loaded_specification(tiling):
+    """
+    Return the specification that PermPAL's answer gives for the tiling, as it would be
+    saved.
+    """
+    spec = OneByOneVerificationStrategy().get_specification(tiling)
+    return json.dumps(spec.to_jsonable())
 
 
 def assert_counts(tiling):
@@ -210,10 +232,51 @@ def test_path_through_another_class():
     reverse = TilingReverse()
     path = EquivalencePathRule([reverse(tiling), reverse(other.reverse())])
     leaf = InsertionEncodingVerificationStrategy()(other)
-    saved = CombinatorialSpecification(tiling, [path, leaf], group_equiv=False)
     with pytest.raises(StrategyDoesNotApply, match="rules of a path do not meet"):
-        # pylint: disable-next=protected-access
-        OneByOneVerificationStrategy._load_simplified_spec(saved.to_jsonable(), tiling)
+        load_simplified(tiling, saved_with(tiling, [path, leaf]))
+
+
+@pytest.mark.parametrize("broken_first", [False, True])
+def test_break_before_the_last_rule_of_a_path(broken_first):
+    """
+    In one of the two paths here, the second rule does not follow on from the first,
+    but the third does from the second. The other path is sound.
+    """
+    tiling, other = Tiling.from_string("0231_2031"), Tiling.from_string("01")
+    reverse = TilingReverse()
+    broken = EquivalencePathRule(
+        [reverse(tiling), reverse(other.reverse()), reverse(other)]
+    )
+    sound = EquivalencePathRule([reverse(other)])
+    paths = [broken, sound] if broken_first else [sound, broken]
+    leaf = InsertionEncodingVerificationStrategy()(other.reverse())
+    with pytest.raises(StrategyDoesNotApply, match="rules of a path do not meet"):
+        load_simplified(tiling, saved_with(tiling, paths + [leaf]))
+
+
+def test_chain_of_paths():
+    """
+    Each path leads to the tiling of the next one, and only the last path leads to a
+    rule that is not a path.
+    """
+    tiling = Tiling.from_string("0231")
+    rules = [TilingReverse()(tiling)]
+    for symmetry in (TilingComplement(), TilingInverse()):
+        rules.append(symmetry(rules[-1].children[0]))
+    paths = [EquivalencePathRule([rule]) for rule in rules]
+    leaf = OneByOneVerificationStrategy()(rules[-1].children[0])
+    spec = load_simplified(tiling, saved_with(tiling, paths + [leaf]))
+    assert spec.root == tiling
+    assert spec.number_of_rules() == 4
+
+
+def test_path_to_the_only_other_rule():
+    tiling = Tiling.from_string("01")
+    path = EquivalencePathRule([TilingReverse()(tiling)])
+    leaf = InsertionEncodingVerificationStrategy()(tiling.reverse())
+    spec = load_simplified(tiling, saved_with(tiling, [path, leaf]))
+    assert spec.root == tiling
+    assert spec.number_of_rules() == 2
 
 
 def test_path_through_a_tiling_written_differently(permpal):
@@ -307,8 +370,24 @@ def test_first_that_loads_is_taken(permpal, schroder):
     second_rule = two_step_path(first)[1]
     second_rule["comb_class"]["obstructions"].append(implied.to_jsonable())
     permpal(first, saved)
-    spec = OneByOneVerificationStrategy().get_specification(tiling)
-    assert json.dumps(spec.to_jsonable()) == json.dumps(first)
+    assert loaded_specification(tiling) == json.dumps(first)
+
+
+def test_simplified_before_the_next_as_it_is_saved(permpal):
+    """
+    The first specification loads only once it is simplified, and is still taken before
+    the second, which loads as it is saved.
+    """
+    tiling, saved = saved_specification("0231_0321_2031_2301")
+    second = json.loads(json.dumps(saved))
+    middle = two_step_path(second, (2, 1))[1]["comb_class"]
+    longest = max(Tiling.from_dict(middle).obstructions, key=len)
+    implied = GriddedPerm.single_cell((*longest.patt, len(longest)), longest.pos[0])
+    middle["obstructions"].append(implied.to_jsonable())
+    permpal(second)
+    assert loaded_specification(tiling) == json.dumps(second)
+    permpal(older_form(saved), second)
+    assert loaded_specification(tiling) != json.dumps(second)
 
 
 def test_path_through_an_empty_row(permpal, schroder):
@@ -321,6 +400,8 @@ def test_path_through_an_empty_row(permpal, schroder):
     path[1] = with_empty_row(path[1])
     permpal(saved)
     assert_counts(tiling)
+    with pytest.raises(StrategyDoesNotApply, match="loses a row or a column"):
+        load_simplified(tiling, saved)
 
 
 def test_empty_row_is_not_removed(permpal, schroder):
@@ -336,8 +417,17 @@ def test_empty_row_is_not_removed(permpal, schroder):
     )
     saved["rules"][index] = with_empty_row(saved["rules"][index])
     permpal(saved)
-    with pytest.raises(InvalidOperationError):
+    with pytest.raises(InvalidOperationError) as raised:
         OneByOneVerificationStrategy().get_specification(tiling)
+    assert "loses a row or a column" in str(raised.value.__cause__)
+
+
+def without_anything(_):
+    return {}
+
+
+def that_is_missing(_):
+    return None
 
 
 def with_a_strategy_that_is_gone(saved):
@@ -377,6 +467,8 @@ def with_a_lost_assumption(saved):
     "spoil",
     [
         without_a_rule,
+        without_anything,
+        that_is_missing,
         with_a_strategy_that_is_gone,
         of_another_class,
         with_a_lost_assumption,
@@ -496,15 +588,16 @@ class TestSameGriddedPerms:
             assert not self.same_gridded_perms(self.tiling, avoiding)
             assert not self.same_gridded_perms(self.tiling, containing)
 
-    def test_one_more_column(self):
+    @pytest.mark.parametrize("cell", [(1, 0), (0, 1)])
+    def test_one_more_column_or_row(self, cell):
         """
-        The first column has no 01, so that the crossing obstruction says nothing, and
-        the second column can have any points.
+        The first cell has no 01, so that the crossing obstruction says nothing, and
+        the second cell can have any points.
         """
-        crossing = (0, 1, 2), ((0, 0), (0, 0), (1, 0))
-        wider = self.written_differently.add_obstruction(*crossing)
-        assert wider.dimensions == (2, 1)
-        assert not self.same_gridded_perms(self.tiling, wider)
+        crossing = (0, 1, 2), ((0, 0), (0, 0), cell)
+        larger = self.written_differently.add_obstruction(*crossing)
+        assert larger.active_cells == {(0, 0), cell}
+        assert not self.same_gridded_perms(self.tiling, larger)
 
     def test_assumptions(self):
         assumption = TrackingAssumption.from_cells([(0, 0)])
@@ -512,3 +605,20 @@ class TestSameGriddedPerms:
         other = self.written_differently.add_assumption(assumption)
         assert self.same_gridded_perms(tracked, other)
         assert not self.same_gridded_perms(self.tiling, other)
+
+    def test_other_assumption(self):
+        """
+        Each side tracks one thing, or the points and one more thing.
+        """
+        points, inversions, longer = (
+            self.tiling.add_assumption(
+                TrackingAssumption([GriddedPerm.single_cell(patt, (0, 0))])
+            )
+            for patt in ((0,), (1, 0), (2, 1, 0))
+        )
+        assert not self.same_gridded_perms(points, inversions)
+        both = [
+            points.add_assumptions(other.assumptions) for other in (inversions, longer)
+        ]
+        assert all(len(tiling.assumptions) == 2 for tiling in both)
+        assert not self.same_gridded_perms(*both)
