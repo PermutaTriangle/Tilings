@@ -4,8 +4,9 @@ import pytest
 import sympy
 
 from comb_spec_searcher.utils import taylor_expand
-from tilings import GriddedPerm, Tiling, TrackingAssumption
+from tilings import GriddedPerm, Tiling
 from tilings.algorithms import LocalEnumeration, MonotoneTreeEnumeration
+from tilings.assumptions import TrackingAssumption
 from tilings.exception import InvalidOperationError
 
 
