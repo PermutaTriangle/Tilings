@@ -18,7 +18,7 @@ from comb_spec_searcher import (
 )
 from comb_spec_searcher.exception import InvalidOperationError, StrategyDoesNotApply
 from comb_spec_searcher.strategies import VerificationRule
-from comb_spec_searcher.strategies.rule import EquivalencePathRule
+from comb_spec_searcher.strategies.rule import AbstractRule, EquivalencePathRule
 from comb_spec_searcher.typing import Objects, Terms
 from permuta import Av, Perm
 from permuta.permutils import (
@@ -323,19 +323,28 @@ class OneByOneVerificationStrategy(BasisAwareVerificationStrategy):
         with an obstruction that it was saved without.
         """
         simplified = cls._simplify_saved_tilings(spec_json)
-        # Two saved tilings can become one. The last of its rules is kept, which must
-        # not be the path from the one to the other.
-        simplified["rules"].sort(
-            key=lambda rule: rule["rule_class"] != "EquivalencePathRule"
-        )
+        paths, kept = [], {}
+        for rule in map(AbstractRule.from_dict, simplified["rules"]):
+            if isinstance(rule, EquivalencePathRule):
+                paths.append(rule)
+            else:
+                kept[rule.comb_class] = rule
+        for path in paths:
+            for reached, rule in path.eqv_path_rules():
+                if not cls._same_gridded_perms(reached, rule.comb_class):
+                    raise StrategyDoesNotApply("the rules of a path do not meet")
+        # Two saved tilings can become one, which then has the rules of both. A path is
+        # kept if it leads to a tiling with a rule that is kept, so none leads back.
+        size = 0
+        while size < len(kept):
+            size = len(kept)
+            for path in paths:
+                if path.children[0] in kept:
+                    kept.setdefault(path.comb_class, path)
+        root = Tiling.from_dict(simplified["root"])
+        spec = CombinatorialSpecification(root, kept.values(), group_equiv=False)
         # Not grouped again, as its paths need not go through equal tilings
-        spec = cls._load_spec(simplified, tiling, group_equiv=False)
-        for path in spec:
-            if isinstance(path, EquivalencePathRule):
-                for reached, rule in path.eqv_path_rules():
-                    if not cls._same_gridded_perms(reached, rule.comb_class):
-                        raise StrategyDoesNotApply("the rules of a path do not meet")
-        return spec
+        return cls._lead_to_spec(tiling, spec, group_equiv=False)
 
     @staticmethod
     def _same_gridded_perms(tiling: Tiling, other: Tiling) -> bool:
@@ -360,19 +369,26 @@ class OneByOneVerificationStrategy(BasisAwareVerificationStrategy):
             )
         )
 
-    @staticmethod
-    def _load_spec(
-        spec_json: dict, tiling: Tiling, group_equiv: bool = True
-    ) -> CombinatorialSpecification:
+    @classmethod
+    def _load_spec(cls, spec_json: dict, tiling: Tiling) -> CombinatorialSpecification:
         """
         Return the saved specification, with the tiling's class as its root.
-
-        If that takes one more rule, from the class to a symmetric one, the rules are
-        grouped into paths again, unless `group_equiv` is False.
         """
         spec = cast(
             CombinatorialSpecification, CombinatorialSpecification.from_dict(spec_json)
         )
+        return cls._lead_to_spec(tiling, spec)
+
+    @staticmethod
+    def _lead_to_spec(
+        tiling: Tiling, spec: CombinatorialSpecification, group_equiv: bool = True
+    ) -> CombinatorialSpecification:
+        """
+        Return the specification with the tiling's class as its root.
+
+        If that takes one more rule, from the class to a symmetric one, the rules are
+        grouped into paths again, unless `group_equiv` is False.
+        """
         actual_class = Tiling(tiling.obstructions)
         if spec.root != actual_class:
             for strategy in SymmetriesFactory()(actual_class):

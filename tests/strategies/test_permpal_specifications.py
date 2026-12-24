@@ -267,6 +267,35 @@ def test_rule_from_a_tiling_to_itself(permpal, ends_a_path):
         assert_counts(symmetric_tiling)
 
 
+@pytest.mark.parametrize("through_reverse", [False, True])
+@pytest.mark.parametrize("leads_back_last", [False, True])
+def test_paths_that_lead_back(permpal, through_reverse, leads_back_last):
+    """
+    A path can lead to a tiling that has a path of its own. An older version can have
+    one from a tiling to the same with an obstruction inferred, and another on from
+    that. Today the two tilings are one, and the path that leads back to it, or that
+    leads to one that does, must not be taken.
+    """
+    tiling, saved = saved_specification("0321_2301")
+    whole = Tiling.from_dict(two_step_path(saved)[1]["comb_class"])
+    older = older_form(saved)
+    path = two_step_path(older)
+    old = Tiling.from_dict(path.pop()["comb_class"])
+    inferred = set(whole.obstructions) - set(old.obstructions)
+    assert inferred
+    onwards = [RowColumnSeparationStrategy()(whole)]
+    if through_reverse:
+        back = [TilingReverse()(old), TilingReverse()(whole.reverse())]
+    else:
+        back = [ObstructionInferralStrategy(inferred)(old, (whole,))]
+    for rule in onwards + back if leads_back_last else back + onwards:
+        older["rules"].append(EquivalencePathRule([rule]).to_jsonable())
+    permpal(older)
+    for symmetric_tiling in (tiling, tiling.reverse()):
+        assert_counts(symmetric_tiling)
+        assert_objects(symmetric_tiling)
+
+
 def test_first_that_loads_is_taken(permpal, schroder):
     """
     The first specification that loads as it is saved is not simplified, here with an
