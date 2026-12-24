@@ -1,5 +1,6 @@
 # pylint: disable=too-many-lines
 from collections import Counter, defaultdict
+from copy import deepcopy
 from functools import reduce
 from itertools import chain
 from operator import mul
@@ -36,6 +37,7 @@ from comb_spec_searcher.exception import (
     StrategyDoesNotApply,
 )
 from comb_spec_searcher.strategies import VerificationRule
+from comb_spec_searcher.strategies.rule import AbstractRule, EquivalencePathRule
 from comb_spec_searcher.typing import Objects, Terms
 from permuta import Av, Perm
 from permuta.enumeration_strategies import InsertionEncodingStrategy, find_strategies
@@ -262,19 +264,154 @@ class OneByOneVerificationStrategy(BasisAwareVerificationStrategy):
         # enumerations and tried the hints
         self._hints_tried: Set[Tiling] = set()
 
-    @staticmethod
-    def _spec_from_permpal(tiling: Tiling) -> CombinatorialSpecification:
+    @classmethod
+    def _spec_from_permpal(cls, tiling: Tiling) -> CombinatorialSpecification:
+        """
+        Return the first of PermPAL's specifications of the tiling's class that
+        loads, as it is saved or once its tilings are simplified.
+
+        An `InvalidOperationError` is raised if PermPAL has none that does.
+        """
         basis = [ob.patt for ob in tiling.obstructions]
         basis_str = "_".join(map(str, lex_min(basis)))
         uri = f"https://permpal.com/perms/raw_data_json/basis/{basis_str}"
         request = requests.get(uri, timeout=10)
         if request.status_code == 404:
             raise InvalidOperationError("Can't find spec for one by one verified rule.")
-        data = request.json()
-        spec_json = data["specs_and_eqs"][0]["spec_json"]
+        failure = None
+        for entry in request.json()["specs_and_eqs"]:
+            for load in (cls._load_spec, cls._load_simplified_spec):
+                try:
+                    # Loading can empty the saved form, so each try has a copy
+                    return load(deepcopy(entry["spec_json"]), tiling)
+                # An older file can fail in many ways, as when a strategy is gone
+                except Exception as error:  # pylint: disable=broad-exception-caught
+                    failure = error
+        raise InvalidOperationError(
+            f"No spec of Av({basis_str}) from PermPAL loads."
+        ) from failure
+
+    @classmethod
+    def _simplify_saved_tilings(cls, saved: Any) -> Any:
+        """
+        Return a copy of a saved specification with each of its tilings simplified.
+
+        An older version may have saved a tiling without an obstruction that a new
+        tiling infers from its requirements. The rules built today then have children
+        that are not in the saved specification.
+
+        A `StrategyDoesNotApply` is raised if a tiling loses a row or a column, as
+        the saved strategies would then name the wrong cells.
+
+        Examples:
+            >>> tiling = Tiling(
+            ...     [GriddedPerm((0, 1, 2), ((0, 0), (0, 0), (1, 1)))],
+            ...     [[GriddedPerm((0,), ((1, 1),))]],
+            ...     simplify=False,
+            ... )
+            >>> saved = {"root": tiling.to_jsonable(), "rules": []}
+            >>> simplify = OneByOneVerificationStrategy._simplify_saved_tilings
+            >>> [str(ob) for ob in tiling.obstructions if len(ob) > 1]
+            ['012: (0, 0), (0, 0), (1, 1)']
+            >>> root = Tiling.from_dict(simplify(saved)["root"])
+            >>> [str(ob) for ob in root.obstructions if len(ob) > 1]
+            ['01: (0, 0), (0, 0)']
+        """
+        if isinstance(saved, list):
+            return [cls._simplify_saved_tilings(item) for item in saved]
+        if not isinstance(saved, dict):
+            return saved
+        if saved.get("comb_class") != "Tiling":
+            return {
+                key: cls._simplify_saved_tilings(value) for key, value in saved.items()
+            }
+        tiling = Tiling.from_dict(saved)
+        simplified = Tiling(
+            tiling.obstructions, tiling.requirements, tiling.assumptions
+        )
+        if simplified.dimensions != tiling.dimensions:
+            raise StrategyDoesNotApply("a saved tiling loses a row or a column")
+        return simplified.to_jsonable()
+
+    @classmethod
+    def _load_simplified_spec(
+        cls, spec_json: dict, tiling: Tiling
+    ) -> CombinatorialSpecification:
+        """
+        Return the saved specification with its tilings simplified, and with the
+        tiling's class as its root.
+
+        A `StrategyDoesNotApply` is raised if the rules of a path no longer follow on
+        from each other. They may not, as a tiling can separate further, for example,
+        with an obstruction that it was saved without.
+        """
+        simplified = cls._simplify_saved_tilings(spec_json)
+        paths, kept = [], {}
+        for rule in map(AbstractRule.from_dict, simplified["rules"]):
+            if isinstance(rule, EquivalencePathRule):
+                paths.append(rule)
+            else:
+                kept[rule.comb_class] = rule
+        for path in paths:
+            for reached, rule in path.eqv_path_rules():
+                if not cls._same_gridded_perms(reached, rule.comb_class):
+                    raise StrategyDoesNotApply("the rules of a path do not meet")
+        # Two saved tilings can become one, which then has the rules of both. A path is
+        # kept if it leads to a tiling with a rule that is kept, so none leads back.
+        size = 0
+        while size < len(kept):
+            size = len(kept)
+            for path in paths:
+                if path.children[0] in kept:
+                    kept.setdefault(path.comb_class, path)
+        root = Tiling.from_dict(simplified["root"])
+        spec = CombinatorialSpecification(root, kept.values(), group_equiv=False)
+        # Not grouped again, as its paths need not go through equal tilings
+        return cls._lead_to_spec(tiling, spec, group_equiv=False)
+
+    @staticmethod
+    def _same_gridded_perms(tiling: Tiling, other: Tiling) -> bool:
+        """
+        Return True if the tilings have the same gridded permutations and assumptions,
+        though their obstructions and requirements may differ.
+        """
+        obs = set(tiling.obstructions).symmetric_difference(other.obstructions)
+        reqs = set(tiling.requirements).symmetric_difference(other.requirements)
+        return (
+            tiling.dimensions == other.dimensions
+            and tiling.assumptions == other.assumptions
+            and all(
+                tiling.add_requirement(ob.patt, ob.pos).is_empty()
+                and other.add_requirement(ob.patt, ob.pos).is_empty()
+                for ob in obs
+            )
+            and all(
+                tiling.add_obstructions(req_list).is_empty()
+                and other.add_obstructions(req_list).is_empty()
+                for req_list in reqs
+            )
+        )
+
+    @classmethod
+    def _load_spec(cls, spec_json: dict, tiling: Tiling) -> CombinatorialSpecification:
+        """
+        Return the saved specification, with the tiling's class as its root.
+        """
         spec = cast(
             CombinatorialSpecification, CombinatorialSpecification.from_dict(spec_json)
         )
+        return cls._lead_to_spec(tiling, spec)
+
+    @staticmethod
+    def _lead_to_spec(
+        tiling: Tiling, spec: CombinatorialSpecification, group_equiv: bool = True
+    ) -> CombinatorialSpecification:
+        """
+        Return the specification with the tiling's class as its root.
+
+        If that takes one more rule, from the class to a symmetric one, the rules are
+        grouped into paths again, unless `group_equiv` is False.
+        """
         actual_class = Tiling(tiling.obstructions)
         if spec.root != actual_class:
             for strategy in SymmetriesFactory()(actual_class):
@@ -284,7 +421,7 @@ class OneByOneVerificationStrategy(BasisAwareVerificationStrategy):
             else:
                 raise InvalidOperationError("Error fixing sym in 1x1")
             rules = [rule] + list(spec.rules_dict.values())
-            spec = CombinatorialSpecification(rule.comb_class, rules)
+            spec = CombinatorialSpecification(rule.comb_class, rules, group_equiv)
         assert spec.root == Tiling(tiling.obstructions)
         return spec
 

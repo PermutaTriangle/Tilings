@@ -182,6 +182,13 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   component assumption on increasing ones.
 - `FactorFactory(interleaving="monotone", tracked=True)` builds tracked rules,
   as `"all"` does, where it built untracked ones that could not be counted.
+- `OneByOneVerificationStrategy` reads the specifications on PermPAL that were saved
+  by an older version, whose tilings can lack obstructions that a new tiling infers.
+  A specification that does not load as it is saved is loaded with its tilings
+  simplified, unless the rules of an equivalence path then no longer follow on from
+  each other. Each specification that PermPAL has of the class is tried, and an
+  `InvalidOperationError` is raised if none loads. Only the first was tried, as it
+  is saved, and most often ended in an `AssertionError` if it did not load.
 
 ### Changed
 
