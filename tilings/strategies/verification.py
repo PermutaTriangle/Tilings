@@ -1,3 +1,4 @@
+# pylint: disable=too-many-lines
 from collections import Counter, defaultdict
 from copy import deepcopy
 from functools import reduce
@@ -16,7 +17,7 @@ from comb_spec_searcher import (
     VerificationStrategy,
 )
 from comb_spec_searcher.exception import InvalidOperationError, StrategyDoesNotApply
-from comb_spec_searcher.strategies import VerificationRule
+from comb_spec_searcher.strategies import EquivalencePathRule, VerificationRule
 from comb_spec_searcher.typing import Objects, Terms
 from permuta import Av, Perm
 from permuta.permutils import (
@@ -253,14 +254,18 @@ class OneByOneVerificationStrategy(BasisAwareVerificationStrategy):
         request = requests.get(uri, timeout=10)
         if request.status_code == 404:
             raise InvalidOperationError("Can't find spec for one by one verified rule.")
+        failure = None
         for entry in request.json()["specs_and_eqs"]:
-            # Loading a specification can empty its saved form, so each try has a copy.
-            for fresh_copy in (deepcopy, cls._simplify_saved_tilings):
+            for load in (cls._load_spec, cls._load_simplified_spec):
                 try:
-                    return cls._load_spec(fresh_copy(entry["spec_json"]), tiling)
-                except (AssertionError, StrategyDoesNotApply):
-                    continue
-        raise InvalidOperationError(f"No spec of Av({basis_str}) from PermPAL loads.")
+                    # Loading can empty the saved form, so each try has a copy
+                    return load(deepcopy(entry["spec_json"]), tiling)
+                # An older file can fail in many ways, as when a strategy is gone
+                except Exception as error:  # pylint: disable=broad-exception-caught
+                    failure = error
+        raise InvalidOperationError(
+            f"No spec of Av({basis_str}) from PermPAL loads."
+        ) from failure
 
     @classmethod
     def _simplify_saved_tilings(cls, saved: Any) -> Any:
@@ -304,6 +309,55 @@ class OneByOneVerificationStrategy(BasisAwareVerificationStrategy):
             raise StrategyDoesNotApply("a saved tiling loses a row or a column")
         return simplified.to_jsonable()
 
+    @classmethod
+    def _load_simplified_spec(
+        cls, spec_json: dict, tiling: Tiling
+    ) -> CombinatorialSpecification:
+        """
+        Return the saved specification with its tilings simplified, and with the
+        tiling's class as its root.
+
+        A `StrategyDoesNotApply` is raised if the rules of a path no longer follow on
+        from each other. They may not, as a tiling can separate further, for example,
+        with an obstruction that it was saved without.
+        """
+        simplified = cls._simplify_saved_tilings(spec_json)
+        # Two saved tilings can become one. The last of its rules is kept, which must
+        # not be the path from the one to the other.
+        simplified["rules"].sort(
+            key=lambda rule: rule["rule_class"] != "EquivalencePathRule"
+        )
+        spec = cls._load_spec(simplified, tiling)
+        for path in spec:
+            if isinstance(path, EquivalencePathRule):
+                for reached, rule in path.eqv_path_rules():
+                    if not cls._same_gridded_perms(reached, rule.comb_class):
+                        raise StrategyDoesNotApply("the rules of a path do not meet")
+        return spec
+
+    @staticmethod
+    def _same_gridded_perms(tiling: Tiling, other: Tiling) -> bool:
+        """
+        Return True if the tilings have the same gridded permutations and assumptions,
+        though their obstructions and requirements may differ.
+        """
+        obs = set(tiling.obstructions).symmetric_difference(other.obstructions)
+        reqs = set(tiling.requirements).symmetric_difference(other.requirements)
+        return (
+            tiling.dimensions == other.dimensions
+            and tiling.assumptions == other.assumptions
+            and all(
+                tiling.add_requirement(ob.patt, ob.pos).is_empty()
+                and other.add_requirement(ob.patt, ob.pos).is_empty()
+                for ob in obs
+            )
+            and all(
+                tiling.add_obstructions(req_list).is_empty()
+                and other.add_obstructions(req_list).is_empty()
+                for req_list in reqs
+            )
+        )
+
     @staticmethod
     def _load_spec(spec_json: dict, tiling: Tiling) -> CombinatorialSpecification:
         """
@@ -321,7 +375,8 @@ class OneByOneVerificationStrategy(BasisAwareVerificationStrategy):
             else:
                 raise InvalidOperationError("Error fixing sym in 1x1")
             rules = [rule] + list(spec.rules_dict.values())
-            spec = CombinatorialSpecification(rule.comb_class, rules)
+            # Not grouped again, as a saved path need not go through equal tilings
+            spec = CombinatorialSpecification(rule.comb_class, rules, group_equiv=False)
         assert spec.root == Tiling(tiling.obstructions)
         return spec
 

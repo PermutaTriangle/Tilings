@@ -4,6 +4,7 @@ PermPAL's answers themselves, so that they do not depend on the site.
 """
 
 import json
+from functools import lru_cache
 from types import SimpleNamespace
 
 import pytest
@@ -11,19 +12,36 @@ import requests
 
 from comb_spec_searcher import CombinatorialSpecification
 from comb_spec_searcher.exception import InvalidOperationError, StrategyDoesNotApply
+from comb_spec_searcher.strategies.rule import EquivalencePathRule
 from comb_spec_searcher.utils import taylor_expand
 from tilings import GriddedPerm, Tiling, TrackingAssumption
+from tilings.algorithms.row_col_separation import _RowColSeparationSingleApplication
 from tilings.strategies import BasicVerificationStrategy, OneByOneVerificationStrategy
+from tilings.strategies.obstruction_inferral import ObstructionInferralStrategy
+from tilings.strategies.rearrange_assumption import RearrangeAssumptionStrategy
+from tilings.strategies.row_and_col_separation import RowColumnSeparationStrategy
 from tilings.tilescope import TileScope, TileScopePack
 
+PACKS = {
+    "012_1032": TileScopePack.point_placements(),
+    "0231_1032_2130": TileScopePack.insertion_row_and_col_placements(),
+    "0231_2031": TileScopePack.point_placements(),
+    "0321_2301": TileScopePack.insertion_point_placements(),
+}
 
-def saved_specification(basis, pack):
+
+@lru_cache(maxsize=None)
+def found_specification(basis):
+    pack = PACKS[basis].add_verification(BasicVerificationStrategy(), replace=True)
+    spec = TileScope(Tiling.from_string(basis), pack).auto_search()
+    return json.dumps(spec.to_jsonable())
+
+
+def saved_specification(basis):
     """
     Return the class's tiling and a specification of it, as it is saved.
     """
-    tiling = Tiling.from_string(basis)
-    pack = pack.add_verification(BasicVerificationStrategy(), replace=True)
-    return tiling, TileScope(tiling, pack).auto_search().to_jsonable()
+    return Tiling.from_string(basis), json.loads(found_specification(basis))
 
 
 def older_form(saved):
@@ -56,7 +74,7 @@ def with_empty_row(saved, is_cells=False):
             key: with_empty_row(value, key in ("pos", "partition"))
             for key, value in saved.items()
         }
-    if not isinstance(saved, (list, tuple)):
+    if not isinstance(saved, list):
         return saved
     if is_cells and saved and isinstance(saved[0], int):
         column, row = saved
@@ -64,12 +82,21 @@ def with_empty_row(saved, is_cells=False):
     return [with_empty_row(item, is_cells) for item in saved]
 
 
-def two_step_path(saved):
+def two_step_path(saved, dimensions=(3, 3)):
     """
-    Return the two rules of the saved specification's first path of two.
+    Return the two rules of the saved specification's first path of two whose second
+    tiling has the dimensions.
     """
-    paths = (rule.get("rules", []) for rule in saved["rules"])
-    return next(rules for rules in paths if len(rules) == 2)
+    return next(
+        rule["rules"]
+        for rule in saved["rules"]
+        if len(rule.get("rules", [])) == 2
+        and Tiling.from_dict(rule["rules"][1]["comb_class"]).dimensions == dimensions
+    )
+
+
+def without_a_rule(saved):
+    return dict(saved, rules=saved["rules"][1:])
 
 
 def assert_counts(tiling):
@@ -77,6 +104,13 @@ def assert_counts(tiling):
     for size in range(6):
         expected = sum(1 for _ in tiling.objects_of_size(size))
         assert strategy.get_terms(tiling, size)[()] == expected
+
+
+def assert_objects(tiling):
+    strategy = OneByOneVerificationStrategy()
+    for size in range(5):
+        listed = strategy.get_objects(tiling, size)[()]
+        assert sorted(listed) == sorted(tiling.objects_of_size(size))
 
 
 @pytest.fixture(name="permpal")
@@ -100,26 +134,15 @@ def schroder_fixture():
     """
     Return the tiling and a saved specification of a class that no pack suits.
     """
-    return saved_specification("0231_2031", TileScopePack.point_placements())
+    return saved_specification("0231_2031")
 
 
 @pytest.mark.parametrize(
-    "basis, pack, error",
-    [
-        (
-            "0321_2301",
-            TileScopePack.insertion_point_placements(),
-            StrategyDoesNotApply,
-        ),
-        (
-            "0231_1032_2130",
-            TileScopePack.insertion_row_and_col_placements(),
-            AssertionError,
-        ),
-    ],
+    "basis, error",
+    [("0321_2301", StrategyDoesNotApply), ("0231_1032_2130", AssertionError)],
 )
-def test_older_form(permpal, basis, pack, error):
-    tiling, saved = saved_specification(basis, pack)
+def test_older_form(permpal, basis, error):
+    tiling, saved = saved_specification(basis)
     older = older_form(saved)
     permpal(older)
     with pytest.raises(error):
@@ -128,18 +151,85 @@ def test_older_form(permpal, basis, pack, error):
     assert_counts(tiling.reverse())
 
 
-def test_saved_form_comes_first(permpal, schroder):
+def test_path_whose_rules_no_longer_meet(permpal):
     """
-    A specification that loads as it is saved is not simplified, here with an
+    An older version can have separated two rows one after the other. Once simplified,
+    the first tiling here separates both at once, and the next rule starts from a
+    tiling with a row less.
+    """
+    tiling, saved = saved_specification("0231_1032_2130")
+    older = older_form(saved)
+    path = two_step_path(older)
+    whole = Tiling.from_dict(two_step_path(saved)[1]["comb_class"])
+    rows = [{(0, 0)}, {(2, 0)}, {(0, 1), (2, 1)}, {(1, 2)}]
+    columns = [{(0, 0), (0, 1)}, {(1, 2)}, {(2, 0), (2, 1)}]
+    # pylint: disable-next=protected-access
+    half = _RowColSeparationSingleApplication(whole)._separates_tiling(rows, columns)
+    path.append(dict(path[1], comb_class=half.to_jsonable()))
+    permpal(older, saved)
+    assert_objects(tiling)
+    permpal(older)
+    with pytest.raises(InvalidOperationError):
+        OneByOneVerificationStrategy().get_specification(tiling)
+
+
+def test_path_through_a_tiling_written_differently(permpal):
+    """
+    The path here goes by a tiling with an obstruction more, 021 in the cell (0, 1),
+    which is implied though a new tiling does not infer it.
+    """
+    tiling, saved = saved_specification("0321_2301")
+    older = older_form(saved)
+    whole = Tiling.from_dict(two_step_path(saved)[1]["comb_class"])
+    longer = whole.add_obstruction((0, 2, 1), ((0, 1),) * 3)
+    assert longer != whole
+    rule = RowColumnSeparationStrategy()(longer)
+    detour = [rule.to_jsonable(), rule.to_reverse_rule(0).to_jsonable()]
+    two_step_path(older)[1:1] = detour
+    permpal(older)
+    for symmetric_tiling in (tiling, tiling.reverse()):
+        assert_counts(symmetric_tiling)
+        assert_objects(symmetric_tiling)
+
+
+@pytest.mark.parametrize("ends_a_path", [True, False])
+def test_rule_from_a_tiling_to_itself(permpal, ends_a_path):
+    """
+    An older version can have a rule that infers an obstruction that a new tiling has
+    from the start. It must not take the place of the tiling's own rule.
+    """
+    tiling, saved = saved_specification("0321_2301")
+    older = older_form(saved)
+    path = two_step_path(older)
+    whole = Tiling.from_dict(two_step_path(saved)[1]["comb_class"])
+    new = whole.row_and_column_separation()
+    old = Tiling.from_dict(older_form(new.to_jsonable()))
+    inferred = set(new.obstructions) - set(old.obstructions)
+    rule = ObstructionInferralStrategy(inferred)(old, (new,))
+    if ends_a_path:
+        path.append(rule.to_jsonable())
+    else:
+        older["rules"].append(EquivalencePathRule([rule]).to_jsonable())
+    permpal(older)
+    for symmetric_tiling in (tiling, tiling.reverse()):
+        spec = OneByOneVerificationStrategy().get_specification(symmetric_tiling)
+        assert all(rule.comb_class not in rule.children for rule in spec)
+        assert_counts(symmetric_tiling)
+
+
+def test_first_that_loads_is_taken(permpal, schroder):
+    """
+    The first specification that loads as it is saved is not simplified, here with an
     obstruction that a new tiling would leave out.
     """
     tiling, saved = schroder
+    first = json.loads(json.dumps(saved))
     implied = GriddedPerm.single_cell((1, 2, 0, 3, 4), (2, 1))
-    second_rule = two_step_path(saved)[1]
+    second_rule = two_step_path(first)[1]
     second_rule["comb_class"]["obstructions"].append(implied.to_jsonable())
-    permpal(saved)
+    permpal(first, saved)
     spec = OneByOneVerificationStrategy().get_specification(tiling)
-    assert json.dumps(spec.to_jsonable()) == json.dumps(saved)
+    assert json.dumps(spec.to_jsonable()) == json.dumps(first)
 
 
 def test_path_through_an_empty_row(permpal, schroder):
@@ -171,16 +261,67 @@ def test_empty_row_is_not_removed(permpal, schroder):
         OneByOneVerificationStrategy().get_specification(tiling)
 
 
-def test_next_specification(permpal, schroder):
+def with_a_strategy_that_is_gone(saved):
+    return json.loads(
+        json.dumps(saved).replace("RequirementPlacementStrategy", "GoneStrategy")
+    )
+
+
+def of_another_class(_):
+    return saved_specification("012_1032")[1]
+
+
+def with_a_lost_assumption(saved):
+    """
+    Return the specification with a rule for a tiling whose cell (0, 0) is empty, but
+    was not known to be. Simplified, the assumption that the rule takes apart is gone.
+    """
+    cells = [(0, 0), (0, 3), (1, 1), (2, 2), (3, 0)]
+    whole = TrackingAssumption.from_cells([(0, 0), (0, 3)])
+    part = TrackingAssumption.from_cells([(0, 3)])
+    older = Tiling(
+        [
+            GriddedPerm.single_cell(patt, cell)
+            for cell in cells
+            for patt in ((0, 1), (1, 0))
+        ]
+        + [GriddedPerm((0, 1), ((0, 0), cell)) for cell in ((1, 1), (2, 2))],
+        [[GriddedPerm((0,), (cell,)) for cell in ((1, 1), (2, 2))]],
+        [whole, part],
+        simplify=False,
+    )
+    rule = RearrangeAssumptionStrategy(whole, part)(older)
+    return dict(saved, rules=saved["rules"] + [rule.to_jsonable()])
+
+
+@pytest.mark.parametrize(
+    "spoil",
+    [
+        without_a_rule,
+        with_a_strategy_that_is_gone,
+        of_another_class,
+        with_a_lost_assumption,
+    ],
+)
+def test_next_specification(permpal, schroder, spoil):
     tiling, saved = schroder
-    permpal(dict(saved, rules=saved["rules"][1:]), saved)
+    permpal(spoil(saved))
+    with pytest.raises(InvalidOperationError, match="No spec of Av.0231_2031."):
+        OneByOneVerificationStrategy().get_specification(tiling)
+    permpal(spoil(saved), saved)
+    assert_counts(tiling)
+
+
+def test_third_specification_simplified(permpal):
+    tiling, saved = saved_specification("0231_1032_2130")
+    permpal(without_a_rule(saved), without_a_rule(saved), older_form(saved))
     assert_counts(tiling)
 
 
 @pytest.mark.parametrize("number", range(3))
 def test_no_specification_loads(permpal, schroder, number):
     tiling, saved = schroder
-    permpal(*[dict(saved, rules=saved["rules"][1:])] * number)
+    permpal(*[without_a_rule(saved)] * number)
     with pytest.raises(InvalidOperationError, match="No spec of Av.0231_2031."):
         OneByOneVerificationStrategy().get_specification(tiling)
 
@@ -191,7 +332,7 @@ def test_generating_function_without_a_specification(permpal, schroder):
     """
     tiling, saved = schroder
     permpal(
-        dict(saved, rules=saved["rules"][1:]),
+        without_a_rule(saved),
         generating_function_sympy="(3 - x - sqrt(x**2 - 6*x + 1))/2",
     )
     genf = OneByOneVerificationStrategy().get_genf(tiling)
@@ -215,6 +356,17 @@ class TestSimplifySavedTilings:
         )
         assert Tiling.from_dict(self.simplify(tiling.to_jsonable())) == tiling
 
+    def test_two_assumptions_are_kept(self):
+        tiling = Tiling(
+            [
+                GriddedPerm((0, 1), ((0, 0), (0, 0))),
+                GriddedPerm((1, 0), ((1, 0), (1, 0))),
+            ],
+            [],
+            [TrackingAssumption.from_cells([cell]) for cell in ((0, 0), (1, 0))],
+        )
+        assert Tiling.from_dict(self.simplify(tiling.to_jsonable())) == tiling
+
     @pytest.mark.parametrize("cells", [[(0, 0), (0, 2)], [(0, 0), (2, 0)]])
     def test_empty_row_or_column(self, cells):
         tiling = Tiling(
@@ -223,3 +375,58 @@ class TestSimplifySavedTilings:
         )
         with pytest.raises(StrategyDoesNotApply, match="loses a row or a column"):
             self.simplify(tiling.to_jsonable())
+
+
+class TestSameGriddedPerms:
+    """
+    The tiling is of the decreasing permutations with at least three points.
+    """
+
+    tiling = Tiling.from_string("01").add_requirement((2, 1, 0), ((0, 0),) * 3)
+    written_differently = Tiling(
+        Tiling.from_string("021_102_120_201").obstructions,
+        [
+            [GriddedPerm.single_cell(patt, (0, 0)) for patt in patts]
+            for patts in ([(1, 0)], [(0, 1), (2, 1, 0)])
+        ],
+    )
+
+    @staticmethod
+    def same_gridded_perms(tiling, other):
+        strategy = OneByOneVerificationStrategy
+        # pylint: disable-next=protected-access
+        same = strategy._same_gridded_perms(tiling, other)
+        # pylint: disable-next=protected-access
+        assert strategy._same_gridded_perms(other, tiling) == same
+        return same
+
+    def test_written_differently(self):
+        other = self.written_differently
+        assert not set(self.tiling.obstructions) & set(other.obstructions)
+        assert not set(self.tiling.requirements) & set(other.requirements)
+        assert self.same_gridded_perms(self.tiling, other)
+
+    def test_one_more_obstruction_or_requirement(self):
+        longer = (4, 3, 2, 1, 0), ((0, 0),) * 5
+        for other in (self.tiling, self.written_differently):
+            avoiding = other.add_obstruction(*longer)
+            containing = other.add_requirement(*longer)
+            assert not self.same_gridded_perms(self.tiling, avoiding)
+            assert not self.same_gridded_perms(self.tiling, containing)
+
+    def test_one_more_column(self):
+        """
+        The first column has no 01, so that the crossing obstruction says nothing, and
+        the second column can have any points.
+        """
+        crossing = (0, 1, 2), ((0, 0), (0, 0), (1, 0))
+        wider = self.written_differently.add_obstruction(*crossing)
+        assert wider.dimensions == (2, 1)
+        assert not self.same_gridded_perms(self.tiling, wider)
+
+    def test_assumptions(self):
+        assumption = TrackingAssumption.from_cells([(0, 0)])
+        tracked = self.tiling.add_assumption(assumption)
+        other = self.written_differently.add_assumption(assumption)
+        assert self.same_gridded_perms(tracked, other)
+        assert not self.same_gridded_perms(self.tiling, other)
