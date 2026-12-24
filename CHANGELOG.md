@@ -22,6 +22,13 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 - A `Tiling` no longer drops two requirement lists that imply each other, such
   as `[12]` and `[12, 123]`: `GriddedPermReduction.remove_redundant` tests each
   list against the lists it kept before it, so one of the two stays.
+- `OneByOneVerificationStrategy` reads the specifications on PermPAL that were saved
+  by an older version, whose tilings can lack obstructions that a new tiling infers.
+  A specification that does not load as it is saved is loaded with its tilings
+  simplified, unless the rules of an equivalence path then no longer follow on from
+  each other. Each specification that PermPAL has of the class is tried, and an
+  `InvalidOperationError` is raised if none loads. Only the first was tried, as it
+  is saved, and most often ended in an `AssertionError` if it did not load.
 
 ## [4.1.0] - 2026-01-15
 ### Changed
