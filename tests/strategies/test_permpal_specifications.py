@@ -16,10 +16,15 @@ from comb_spec_searcher.strategies.rule import EquivalencePathRule
 from comb_spec_searcher.utils import taylor_expand
 from tilings import GriddedPerm, Tiling, TrackingAssumption
 from tilings.algorithms.row_col_separation import _RowColSeparationSingleApplication
-from tilings.strategies import BasicVerificationStrategy, OneByOneVerificationStrategy
+from tilings.strategies import (
+    BasicVerificationStrategy,
+    InsertionEncodingVerificationStrategy,
+    OneByOneVerificationStrategy,
+)
 from tilings.strategies.obstruction_inferral import ObstructionInferralStrategy
 from tilings.strategies.rearrange_assumption import RearrangeAssumptionStrategy
 from tilings.strategies.row_and_col_separation import RowColumnSeparationStrategy
+from tilings.strategies.symmetry import TilingReverse
 from tilings.tilescope import TileScope, TileScopePack
 
 PACKS = {
@@ -82,17 +87,19 @@ def with_empty_row(saved, is_cells=False):
     return [with_empty_row(item, is_cells) for item in saved]
 
 
-def two_step_path(saved, dimensions=(3, 3)):
+def two_step_path(saved):
     """
-    Return the two rules of the saved specification's first path of two whose second
-    tiling has the dimensions.
+    Return the two rules of the saved specification's path of two whose second tiling
+    has its point in the cell (1, 2). The specifications used here have one such path,
+    and the order of their rules differs from search to search.
     """
-    return next(
+    (path,) = (
         rule["rules"]
         for rule in saved["rules"]
         if len(rule.get("rules", [])) == 2
-        and Tiling.from_dict(rule["rules"][1]["comb_class"]).dimensions == dimensions
+        and (1, 2) in Tiling.from_dict(rule["rules"][1]["comb_class"]).point_cells
     )
+    return path
 
 
 def without_a_rule(saved):
@@ -174,6 +181,20 @@ def test_path_whose_rules_no_longer_meet(permpal):
     assert "rules of a path do not meet" in str(raised.value.__cause__)
 
 
+def test_path_through_another_class():
+    """
+    The two tilings that meet in the path have the same cells, and nothing else.
+    """
+    tiling, other = Tiling.from_string("0231_2031"), Tiling.from_string("01")
+    reverse = TilingReverse()
+    path = EquivalencePathRule([reverse(tiling), reverse(other.reverse())])
+    leaf = InsertionEncodingVerificationStrategy()(other)
+    saved = CombinatorialSpecification(tiling, [path, leaf], group_equiv=False)
+    with pytest.raises(StrategyDoesNotApply, match="rules of a path do not meet"):
+        # pylint: disable-next=protected-access
+        OneByOneVerificationStrategy._load_simplified_spec(saved.to_jsonable(), tiling)
+
+
 def test_path_through_a_tiling_written_differently(permpal):
     """
     The path here goes by a tiling with an obstruction more, 021 in the cell (0, 1),
@@ -206,6 +227,7 @@ def test_rule_from_a_tiling_to_itself(permpal, ends_a_path):
     new = whole.row_and_column_separation()
     old = Tiling.from_dict(older_form(new.to_jsonable()))
     inferred = set(new.obstructions) - set(old.obstructions)
+    assert inferred
     rule = ObstructionInferralStrategy(inferred)(old, (new,))
     if ends_a_path:
         path.append(rule.to_jsonable())
