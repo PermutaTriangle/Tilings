@@ -187,6 +187,21 @@ def test_path_whose_rules_no_longer_meet(permpal):
     assert "rules of a path do not meet" in str(raised.value.__cause__)
 
 
+def test_symmetric_class_as_it_is_saved(permpal):
+    """
+    For a symmetric class, the rules of a specification that loads as it is saved are
+    grouped into paths again, which leaves out the last rule of the path here, as it
+    does not follow on from the others.
+    """
+    tiling, saved = saved_specification("0231_0321_2031_2301")
+    path = two_step_path(saved, (2, 1))
+    whole = Tiling.from_dict(older_form(path[1]["comb_class"]))
+    half = _RowColSeparationSingleApplication(whole).separated_tiling()
+    path.append(dict(path[1], comb_class=half.to_jsonable()))
+    permpal(saved)
+    assert_objects(tiling.reverse())
+
+
 def test_path_through_another_class():
     """
     The two tilings that meet in the path have the same cell, but another class in it.

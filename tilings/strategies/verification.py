@@ -328,7 +328,8 @@ class OneByOneVerificationStrategy(BasisAwareVerificationStrategy):
         simplified["rules"].sort(
             key=lambda rule: rule["rule_class"] != "EquivalencePathRule"
         )
-        spec = cls._load_spec(simplified, tiling)
+        # Not grouped again, as its paths need not go through equal tilings
+        spec = cls._load_spec(simplified, tiling, group_equiv=False)
         for path in spec:
             if isinstance(path, EquivalencePathRule):
                 for reached, rule in path.eqv_path_rules():
@@ -360,9 +361,14 @@ class OneByOneVerificationStrategy(BasisAwareVerificationStrategy):
         )
 
     @staticmethod
-    def _load_spec(spec_json: dict, tiling: Tiling) -> CombinatorialSpecification:
+    def _load_spec(
+        spec_json: dict, tiling: Tiling, group_equiv: bool = True
+    ) -> CombinatorialSpecification:
         """
         Return the saved specification, with the tiling's class as its root.
+
+        If that takes one more rule, from the class to a symmetric one, the rules are
+        grouped into paths again, unless `group_equiv` is False.
         """
         spec = cast(
             CombinatorialSpecification, CombinatorialSpecification.from_dict(spec_json)
@@ -376,8 +382,7 @@ class OneByOneVerificationStrategy(BasisAwareVerificationStrategy):
             else:
                 raise InvalidOperationError("Error fixing sym in 1x1")
             rules = [rule] + list(spec.rules_dict.values())
-            # Not grouped again, as a saved path need not go through equal tilings
-            spec = CombinatorialSpecification(rule.comb_class, rules, group_equiv=False)
+            spec = CombinatorialSpecification(rule.comb_class, rules, group_equiv)
         assert spec.root == Tiling(tiling.obstructions)
         return spec
 
