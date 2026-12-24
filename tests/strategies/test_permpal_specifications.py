@@ -29,7 +29,7 @@ from tilings.tilescope import TileScope, TileScopePack
 
 PACKS = {
     "012_1032": TileScopePack.point_placements(),
-    "0231_1032_2130": TileScopePack.insertion_row_and_col_placements(),
+    "0231_0321_2031_2301": TileScopePack.insertion_point_placements(),
     "0231_2031": TileScopePack.point_placements(),
     "0321_2301": TileScopePack.insertion_point_placements(),
 }
@@ -37,8 +37,17 @@ PACKS = {
 
 @lru_cache(maxsize=None)
 def found_specification(basis):
+    """
+    Return a smallest specification from the first level of the search that has one.
+
+    An `auto_search` returns the smallest of those that it has the time to look at,
+    so a slow machine can find another one.
+    """
     pack = PACKS[basis].add_verification(BasicVerificationStrategy(), replace=True)
-    spec = TileScope(Tiling.from_string(basis), pack).auto_search()
+    searcher = TileScope(Tiling.from_string(basis), pack)
+    while not searcher.has_specification():
+        searcher.do_level()
+    spec = searcher.get_specification(minimization_time_limit=0, smallest=True)
     return json.dumps(spec.to_jsonable())
 
 
@@ -87,17 +96,17 @@ def with_empty_row(saved, is_cells=False):
     return [with_empty_row(item, is_cells) for item in saved]
 
 
-def two_step_path(saved):
+def two_step_path(saved, point=(1, 2)):
     """
     Return the two rules of the saved specification's path of two whose second tiling
-    has its point in the cell (1, 2). The specifications used here have one such path,
-    and the order of their rules differs from search to search.
+    has its point in the given cell. The specifications used here have one such path,
+    but the order of their rules can differ.
     """
     (path,) = (
         rule["rules"]
         for rule in saved["rules"]
         if len(rule.get("rules", [])) == 2
-        and (1, 2) in Tiling.from_dict(rule["rules"][1]["comb_class"]).point_cells
+        and point in Tiling.from_dict(rule["rules"][1]["comb_class"]).point_cells
     )
     return path
 
@@ -146,7 +155,7 @@ def schroder_fixture():
 
 @pytest.mark.parametrize(
     "basis, error",
-    [("0321_2301", StrategyDoesNotApply), ("0231_1032_2130", AssertionError)],
+    [("0321_2301", StrategyDoesNotApply), ("0231_0321_2031_2301", AssertionError)],
 )
 def test_older_form(permpal, basis, error):
     tiling, saved = saved_specification(basis)
@@ -160,18 +169,15 @@ def test_older_form(permpal, basis, error):
 
 def test_path_whose_rules_no_longer_meet(permpal):
     """
-    An older version can have separated two rows one after the other. Once simplified,
-    the first tiling here separates both at once, and the next rule starts from a
-    tiling with a row less.
+    An older version can have separated two columns one after the other. Once
+    simplified, the first tiling here separates both at once, and the next rule starts
+    from a tiling with a column less.
     """
-    tiling, saved = saved_specification("0231_1032_2130")
+    tiling, saved = saved_specification("0231_0321_2031_2301")
     older = older_form(saved)
-    path = two_step_path(older)
-    whole = Tiling.from_dict(two_step_path(saved)[1]["comb_class"])
-    rows = [{(0, 0)}, {(2, 0)}, {(0, 1), (2, 1)}, {(1, 2)}]
-    columns = [{(0, 0), (0, 1)}, {(1, 2)}, {(2, 0), (2, 1)}]
-    # pylint: disable-next=protected-access
-    half = _RowColSeparationSingleApplication(whole)._separates_tiling(rows, columns)
+    path = two_step_path(older, (2, 1))
+    whole = Tiling.from_dict(path[1]["comb_class"])
+    half = _RowColSeparationSingleApplication(whole).separated_tiling()
     path.append(dict(path[1], comb_class=half.to_jsonable()))
     permpal(older, saved)
     assert_objects(tiling)
@@ -183,7 +189,7 @@ def test_path_whose_rules_no_longer_meet(permpal):
 
 def test_path_through_another_class():
     """
-    The two tilings that meet in the path have the same cells, and nothing else.
+    The two tilings that meet in the path have the same cell, but another class in it.
     """
     tiling, other = Tiling.from_string("0231_2031"), Tiling.from_string("01")
     reverse = TilingReverse()
@@ -342,7 +348,7 @@ def test_next_specification(permpal, schroder, spoil):
 
 
 def test_third_specification_simplified(permpal):
-    tiling, saved = saved_specification("0231_1032_2130")
+    tiling, saved = saved_specification("0231_0321_2031_2301")
     permpal(without_a_rule(saved), without_a_rule(saved), older_form(saved))
     assert_counts(tiling)
 
