@@ -329,6 +329,7 @@ class OneByOneVerificationStrategy(BasisAwareVerificationStrategy):
     def _untracked(self, comb_class: Tiling) -> Tiling:
         """
         Return the tiling without its assumption, which must track its points.
+        Raise a `StrategyDoesNotApply` if the tiling is not verified.
 
         Examples:
             >>> from tilings import TrackingAssumption
@@ -416,7 +417,8 @@ class OneByOneVerificationStrategy(BasisAwareVerificationStrategy):
     ) -> Any:
         """
         Return the generating function of the tiling. If its points are tracked,
-        `k_0` counts them.
+        `k_0` counts them. Of the functions in `funcs`, only those of tilings
+        without assumptions are used.
 
         Examples:
             >>> from tilings import TrackingAssumption
@@ -448,8 +450,8 @@ class OneByOneVerificationStrategy(BasisAwareVerificationStrategy):
 
     def get_terms(self, comb_class: Tiling, n: int) -> Terms:
         """
-        Return the number of gridded permutations of size n on the tiling. If its
-        points are tracked, the number is under their count, n.
+        Return the number of gridded permutations of size n on the tiling, under
+        `()`, or under `(n,)` if its points are tracked.
 
         Examples:
             >>> from tilings import TrackingAssumption
@@ -470,8 +472,8 @@ class OneByOneVerificationStrategy(BasisAwareVerificationStrategy):
 
     def get_objects(self, comb_class: Tiling, n: int) -> Objects:
         """
-        Return the gridded permutations of size n on the tiling. If its points are
-        tracked, they are under the count of points, n.
+        Return the gridded permutations of size n on the tiling, under `()`, or
+        under `(n,)` if its points are tracked.
 
         Examples:
             >>> from tilings import TrackingAssumption
@@ -488,9 +490,12 @@ class OneByOneVerificationStrategy(BasisAwareVerificationStrategy):
         if self._spec_ignores_requirement(comb_class):
             complement_objects = self.get_complement_spec(comb_class).get_objects(n)
             avoiding = set(complement_objects[()])
-            objects = defaultdict(
-                list, {(): [gp for gp in objects[()] if gp not in avoiding]}
-            )
+            containing = [
+                gridded_perm
+                for gridded_perm in objects[()]
+                if gridded_perm not in avoiding
+            ]
+            objects = defaultdict(list, {(): containing})
         return objects
 
     def random_sample_object_of_size(
