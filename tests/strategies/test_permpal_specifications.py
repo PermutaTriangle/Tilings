@@ -169,8 +169,9 @@ def test_path_whose_rules_no_longer_meet(permpal):
     permpal(older, saved)
     assert_objects(tiling)
     permpal(older)
-    with pytest.raises(InvalidOperationError):
+    with pytest.raises(InvalidOperationError) as raised:
         OneByOneVerificationStrategy().get_specification(tiling)
+    assert "rules of a path do not meet" in str(raised.value.__cause__)
 
 
 def test_path_through_a_tiling_written_differently(permpal):
@@ -322,8 +323,11 @@ def test_third_specification_simplified(permpal):
 def test_no_specification_loads(permpal, schroder, number):
     tiling, saved = schroder
     permpal(*[without_a_rule(saved)] * number)
-    with pytest.raises(InvalidOperationError, match="No spec of Av.0231_2031."):
+    with pytest.raises(
+        InvalidOperationError, match="No spec of Av.0231_2031."
+    ) as raised:
         OneByOneVerificationStrategy().get_specification(tiling)
+    assert (raised.value.__cause__ is None) == (number == 0)
 
 
 def test_generating_function_without_a_specification(permpal, schroder):

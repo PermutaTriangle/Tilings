@@ -17,7 +17,8 @@ from comb_spec_searcher import (
     VerificationStrategy,
 )
 from comb_spec_searcher.exception import InvalidOperationError, StrategyDoesNotApply
-from comb_spec_searcher.strategies import EquivalencePathRule, VerificationRule
+from comb_spec_searcher.strategies import VerificationRule
+from comb_spec_searcher.strategies.rule import EquivalencePathRule
 from comb_spec_searcher.typing import Objects, Terms
 from permuta import Av, Perm
 from permuta.permutils import (
