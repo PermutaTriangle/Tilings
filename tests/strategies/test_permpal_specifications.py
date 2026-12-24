@@ -197,17 +197,23 @@ def test_path_through_another_class():
 
 def test_path_through_a_tiling_written_differently(permpal):
     """
-    The path here goes by a tiling with an obstruction more, 021 in the cell (0, 1),
-    which is implied though a new tiling does not infer it.
+    The second rule of the path here starts from a tiling with an obstruction more
+    than the first one reaches, 021 in the cell (0, 1), which is implied though a new
+    tiling does not infer it. The third rule leaves it out again.
     """
     tiling, saved = saved_specification("0321_2301")
     older = older_form(saved)
     whole = Tiling.from_dict(two_step_path(saved)[1]["comb_class"])
     longer = whole.add_obstruction((0, 2, 1), ((0, 1),) * 3)
     assert longer != whole
-    rule = RowColumnSeparationStrategy()(longer)
-    detour = [rule.to_jsonable(), rule.to_reverse_rule(0).to_jsonable()]
-    two_step_path(older)[1:1] = detour
+    separation = RowColumnSeparationStrategy()(longer)
+    end, (longer_end,) = whole.row_and_column_separation(), separation.children
+    implied = set(longer_end.obstructions) - set(end.obstructions)
+    inferral = ObstructionInferralStrategy(implied)(end, (longer_end,))
+    two_step_path(older)[1:] = [
+        separation.to_jsonable(),
+        inferral.to_reverse_rule(0).to_jsonable(),
+    ]
     permpal(older)
     for symmetric_tiling in (tiling, tiling.reverse()):
         assert_counts(symmetric_tiling)
