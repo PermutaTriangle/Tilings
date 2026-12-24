@@ -1,6 +1,6 @@
 """
 What one by one verification counts, against the gridded permutations on the tiling.
-The tests give PermPAL's answers themselves, so that they do not depend on the site.
+The tests answer in PermPAL's place, so that they do not depend on the site.
 """
 
 import json
@@ -35,7 +35,14 @@ INCREASING_OR_AV_012 = "0132_0213_0231_0312_1023_1203_1230_2013_3012"
 
 @pytest.fixture(scope="module")
 def permpal_answers():
-    """PermPAL's answer, as JSON, for each class that `permpal` has."""
+    """
+    What stands in for PermPAL's answer, as JSON, for each class that `permpal` has.
+
+    The polynomials and the generating functions are PermPAL's, but for that of
+    01_210, a finite class that PermPAL has no page for. The specifications are found
+    here. PermPAL's own for INCREASING_OR_AV_012 has catalytic variables, so it gives
+    no generating function.
+    """
 
     def spec_json(basis, length):
         pack = TileScopePack.point_placements(length)
@@ -56,6 +63,7 @@ def permpal_answers():
             "min_poly_maple": "x*F(x)^2-F(x)+1 = 0",
             "generating_function_sympy": catalan,
         },
+        "012_021": {"min_poly_maple": "(2*x-1)*F(x)+1-x = 0"},
         "01": {"generating_function_sympy": "1/(1 - x)"},
         "01_210": {"generating_function_sympy": "1 + x + x**2"},
     }
@@ -96,14 +104,14 @@ class TestOneByOneCounting:
         return Tiling(
             Tiling.from_string(basis).obstructions,
             [
-                [GriddedPerm.single_cell(patt, (0, 0)) for patt in requirement]
+                [GriddedPerm.single_cell(pattern, (0, 0)) for pattern in requirement]
                 for requirement in self.REQUIREMENTS[requirements]
             ],
             [assumption.from_cells([(0, 0)])] if assumption else [],
         )
 
     def coefficients(self, tiling):
-        """The coefficient of each power of x in the tiling's generating function."""
+        """The coefficient of each power of x, counted from the gridded permutations."""
         k_0 = sympy.Symbol("k_0")
         return [
             sum(
@@ -122,7 +130,11 @@ class TestOneByOneCounting:
     @staticmethod
     def with_values(objects):
         """Each gridded permutation with its value, as often as it is there."""
-        return Counter((gp, values) for values, gps in objects.items() for gp in gps)
+        return Counter(
+            (gridded_perm, values)
+            for values, gridded_perms in objects.items()
+            for gridded_perm in gridded_perms
+        )
 
     def assert_counts(self, tiling):
         strategy = OneByOneVerificationStrategy()
@@ -164,8 +176,9 @@ class TestOneByOneCounting:
 
     @pytest.mark.parametrize("assumption", [None, TrackingAssumption])
     @pytest.mark.parametrize("requirements", ["none", "a point", "01", "01 or 10"])
-    def test_equation(self, requirements, assumption):
-        tiling = self.one_by_one(SCHRODER, requirements, assumption)
+    @pytest.mark.parametrize("basis", [SCHRODER, "012_021"])
+    def test_equation(self, basis, requirements, assumption):
+        tiling = self.one_by_one(basis, requirements, assumption)
         function = tiling.get_function(lambda _: 0)
         rule = OneByOneVerificationStrategy()(tiling)
         equation = rule.get_equation(lambda _: function)
@@ -173,8 +186,8 @@ class TestOneByOneCounting:
         counts = enumerate(self.coefficients(tiling))
         polynomial = sum(coefficient * x**n for n, coefficient in counts)
         difference = (equation.lhs - equation.rhs).subs(function, polynomial)
-        for n in range(self.SIZE + 1):
-            assert sympy.expand(difference).coeff(x, n) == 0
+        for coefficient in taylor_expand(difference, self.SIZE):
+            assert sympy.expand(coefficient) == 0
 
     @pytest.mark.parametrize(
         "assumptions",
@@ -185,8 +198,19 @@ class TestOneByOneCounting:
                 TrackingAssumption.from_cells([(0, 0)]),
                 TrackingAssumption([GriddedPerm.single_cell((0, 1), (0, 0))]),
             ],
+            [TrackingAssumption([GriddedPerm.single_cell((0, 1), (0, 0))])],
+            [
+                SumComponentAssumption.from_cells([(0, 0)]),
+                TrackingAssumption.from_cells([(0, 0)]),
+            ],
         ],
-        ids=["sum components", "skew components", "points and 01s"],
+        ids=[
+            "sum components",
+            "skew components",
+            "points and 01s",
+            "01s",
+            "sum components and points",
+        ],
     )
     @pytest.mark.parametrize("basis", ["021", SCHRODER, "012"])
     def test_only_points_are_counted(self, basis, assumptions):
@@ -202,6 +226,39 @@ class TestOneByOneCounting:
         ):
             with pytest.raises(NotImplementedError, match="Only the points"):
                 compute()
+
+    def test_known_functions(self):
+        """A function given for a tiling is used for it, also for the complement."""
+        x, k_0 = sympy.symbols("x k_0")
+        F = sympy.Function("F")
+        strategy = OneByOneVerificationStrategy()
+        known = {self.one_by_one("012"): F(x)}
+        tracked = self.one_by_one("012", "none", TrackingAssumption)
+        assert strategy.get_genf(tracked, known) == F(k_0 * x)
+        whole = strategy.get_genf(self.one_by_one(INCREASING_OR_AV_012))
+        required = self.one_by_one(INCREASING_OR_AV_012, "012")
+        assert sympy.simplify(strategy.get_genf(required, known) - whole + F(x)) == 0
+
+    @pytest.mark.parametrize("basis", ["021", SCHRODER])
+    def test_no_objects_of_another_value(self, basis):
+        """A value that no object has gives an empty list, not an error."""
+        strategy = OneByOneVerificationStrategy()
+        tracked = self.one_by_one(basis, "01", TrackingAssumption)
+        assert strategy.get_objects(tracked, 3)[(2,)] == []
+        assert strategy.get_objects(tracked.remove_assumptions(), 3)[(3,)] == []
+
+    @pytest.mark.parametrize("basis", ["021", SCHRODER])
+    def test_random_sample(self, basis):
+        """Of the two permutations of size 2, only 01 is on the tiling."""
+        strategy = OneByOneVerificationStrategy()
+        tiling = self.one_by_one(basis, "01")
+        tracked = self.one_by_one(basis, "01", TrackingAssumption)
+        for _ in range(10):
+            sample = strategy.random_sample_object_of_size(tiling, 2)
+            assert sample == GriddedPerm.single_cell((0, 1), (0, 0))
+            assert strategy.random_sample_object_of_size(tracked, 2, k_0=2) == sample
+        with pytest.raises(AssertionError):
+            strategy.random_sample_object_of_size(tracked, 2, k_0=1)
 
     @pytest.mark.parametrize("assumption", [TrackingAssumption, SumComponentAssumption])
     def test_not_verified(self, assumption):
