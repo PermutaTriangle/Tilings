@@ -9,7 +9,7 @@ from sympy import Expr, Symbol, diff, simplify, sympify, var
 from comb_spec_searcher.utils import taylor_expand
 from permuta import Av
 from permuta.permutils.symmetry import lex_min
-from tilings.assumptions import ComponentAssumption
+from tilings.assumptions import ComponentAssumption, TrackingAssumption
 from tilings.exception import InvalidOperationError
 from tilings.griddedperm import GriddedPerm
 from tilings.misc import is_tree
@@ -18,6 +18,41 @@ if TYPE_CHECKING:
     from tilings import Tiling
 
 x = Symbol("x")
+
+
+def check_points_are_tracked(tiling: "Tiling") -> None:
+    """
+    Raise a `NotImplementedError` unless the one by one tiling's only assumption
+    tracks its points. The value of each gridded permutation is then its size.
+
+    Examples:
+        >>> from tilings import Tiling
+        >>> from tilings.assumptions import SumComponentAssumption
+        >>> tiling = Tiling.from_string("021")
+        >>> points = TrackingAssumption.from_cells([(0, 0)])
+        >>> check_points_are_tracked(tiling.add_assumption(points))
+        >>> components = SumComponentAssumption.from_cells([(0, 0)])
+        >>> check_points_are_tracked(tiling.add_assumption(components))
+        Traceback (most recent call last):
+            ...
+        NotImplementedError: Only the points of a one by one tiling can be tracked
+    """
+    if tiling.assumptions != (TrackingAssumption.from_cells([(0, 0)]),):
+        raise NotImplementedError(
+            "Only the points of a one by one tiling can be tracked"
+        )
+
+
+def track_points(genf: Any) -> Any:
+    """
+    Return the generating function of a one by one tiling with its points tracked,
+    given that of the tiling without the assumption.
+
+    Examples:
+        >>> track_points(1 / (1 - x))
+        1/(-k_0*x + 1)
+    """
+    return sympify(genf).subs(x, x * Symbol("k_0"))
 
 
 class Enumeration(abc.ABC):
@@ -121,6 +156,10 @@ class LocalEnumeration(Enumeration):
         if self.tiling.dimensions == (1, 1):
             if self.tiling.is_epsilon():
                 return 1
+            if self.tiling.assumptions:
+                check_points_are_tracked(self.tiling)
+                untracked = LocalEnumeration(self.tiling.remove_assumptions())
+                return track_points(untracked.get_genf(funcs=funcs))
             if self.tiling == self.tiling.__class__.from_string("01_10"):
                 return 1 + x
             basis = [ob.patt for ob in self.tiling.obstructions]
