@@ -356,14 +356,21 @@ class GriddedPermReduction:
         if ContainmentTable.is_cheaper(griddedperms, obstructions):
             table = ContainmentTable(obstructions)
             return tuple(
-                gp for gp in griddedperms if not table.any_contained_in(gp.patt, gp.pos)
+                griddedperm
+                for griddedperm in griddedperms
+                if not table.any_contained_in(griddedperm.patt, griddedperm.pos)
             )
-        # A gridded permutation cannot contain a longer one.
-        return tuple(
-            gp
-            for gp in griddedperms
-            if gp.avoids(*(ob for ob in obstructions if len(ob) <= len(gp)))
-        )
+        avoiders = []
+        for griddedperm in griddedperms:
+            # A gridded permutation cannot contain a longer one.
+            candidates = [
+                obstruction
+                for obstruction in obstructions
+                if len(obstruction) <= len(griddedperm)
+            ]
+            if griddedperm.avoids(*candidates):
+                avoiders.append(griddedperm)
+        return tuple(avoiders)
 
     @staticmethod
     def _minimize(griddedperms: Iterable[GriddedPerm]) -> Tuple[GriddedPerm, ...]:
@@ -381,9 +388,11 @@ class GriddedPermReduction:
         if ContainmentTable.is_cheaper(distinct, distinct):
             table = ContainmentTable(distinct)
             return tuple(
-                gp
-                for gp in distinct
-                if not table.any_properly_contained_in(gp.patt, gp.pos)
+                griddedperm
+                for griddedperm in distinct
+                if not table.any_properly_contained_in(
+                    griddedperm.patt, griddedperm.pos
+                )
             )
         perms_by_size: Dict[int, List[GriddedPerm]] = defaultdict(list)
         for gp in distinct:

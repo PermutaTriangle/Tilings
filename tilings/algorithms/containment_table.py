@@ -3,10 +3,7 @@ from typing import Collection, Dict, Tuple
 
 from permuta import Perm
 
-from ..griddedperm import GriddedPerm
-
-Cell = Tuple[int, int]
-Position = Tuple[Cell, ...]
+from ..griddedperm import GriddedPerm, Position
 
 
 class ContainmentTable:
@@ -14,11 +11,12 @@ class ContainmentTable:
 
     A gridded permutation contains one of the set if it is in the set, or if
     removing one of its points leaves a gridded permutation that contains one.
-    The table keeps the answer for each gridded permutation it meets, so an
-    answer that many larger ones need is worked out once.
+    The table keeps every answer of `any_contained_in`, so an answer that many
+    larger ones need is worked out once.
 
-    The methods take the pattern and the positions of a gridded permutation, as
-    making a GriddedPerm each time a point is removed takes longer.
+    `any_contained_in` and `any_properly_contained_in` take the pattern and the
+    positions of a gridded permutation, as making a GriddedPerm each time a point
+    is removed takes longer.
 
     Examples:
         >>> table = ContainmentTable([GriddedPerm((0, 1), ((0, 0), (1, 0)))])
@@ -35,31 +33,37 @@ class ContainmentTable:
 
     def __init__(self, griddedperms: Collection[GriddedPerm]) -> None:
         self._contains_one: Dict[Tuple[Perm, Position], bool] = {
-            (gp.patt, gp.pos): True for gp in griddedperms
+            (griddedperm.patt, griddedperm.pos): True for griddedperm in griddedperms
         }
-        self._shortest = min(map(len, griddedperms), default=0)
+        self._shortest_length = min(map(len, griddedperms), default=0)
 
     @classmethod
     def is_cheaper(
-        cls, griddedperms: Collection[GriddedPerm], others: Collection[GriddedPerm]
+        cls, griddedperms: Collection[GriddedPerm], members: Collection[GriddedPerm]
     ) -> bool:
         """Return True if a table is likely to be faster than comparisons.
 
-        Without a table, each gridded permutation is compared with the shorter ones
-        among the others. A table has an entry for each of the others, and a gridded
-        permutation of length n adds at most 2^n, one for each subset of its points.
+        Without a table of the members, each gridded permutation is compared with
+        them. This is taken to be one comparison for each shorter member. A table
+        has an entry for each member, and a gridded permutation of length n adds at
+        most 2^n, one for each subset of its points.
 
         Examples:
+            >>> cell = (0, 0)
             >>> for length in (5, 6):
             ...     perms = Perm.up_to_length(length)
-            ...     gps = [GriddedPerm.single_cell(perm, (0, 0)) for perm in perms]
-            ...     print(len(gps), ContainmentTable.is_cheaper(gps, gps))
+            ...     members = [GriddedPerm.single_cell(perm, cell) for perm in perms]
+            ...     print(len(members), ContainmentTable.is_cheaper(members, members))
             154 False
             874 True
         """
-        lengths = sorted(map(len, others))
-        comparisons = sum(bisect_left(lengths, len(gp)) for gp in griddedperms)
-        entries = len(others) + sum(2 ** len(gp) for gp in griddedperms)
+        # With so few, there are at most that many comparisons for each member.
+        if len(griddedperms) <= cls.COMPARISONS_PER_ENTRY:
+            return False
+        lengths = list(map(len, griddedperms))
+        member_lengths = sorted(map(len, members))
+        comparisons = sum(bisect_left(member_lengths, length) for length in lengths)
+        entries = len(members) + sum(2**length for length in lengths)
         return comparisons > cls.COMPARISONS_PER_ENTRY * entries
 
     def any_contained_in(self, patt: Perm, pos: Position) -> bool:
@@ -88,7 +92,7 @@ class ContainmentTable:
             >>> table.any_properly_contained_in(Perm((0,)), ((1, 0),))
             False
         """
-        return len(patt) > self._shortest and any(
+        return len(patt) > self._shortest_length and any(
             self.any_contained_in(patt.remove(index), pos[:index] + pos[index + 1 :])
             for index in range(len(patt))
         )

@@ -15,20 +15,22 @@ ALWAYS, NEVER = -1, float("inf")
 GRIDS = [(1, 1), (2, 1), (1, 3), (3, 3)]
 
 
-def random_griddedperm(rng, columns, rows, length):
+def random_griddedperm(random, columns, rows, length):
     """Return a random gridded permutation of the given length on a grid."""
-    column_of_index = sorted(rng.choices(range(columns), k=length))
-    row_of_value = sorted(rng.choices(range(rows), k=length))
-    patt = rng.sample(range(length), length)
+    column_of_index = sorted(random.choices(range(columns), k=length))
+    row_of_value = sorted(random.choices(range(rows), k=length))
+    patt = random.sample(range(length), length)
     return GriddedPerm(
         patt, ((x, row_of_value[value]) for x, value in zip(column_of_index, patt))
     )
 
 
-def random_griddedperms(rng, grid, number, lengths):
+def random_griddedperms(random, grid, number, lengths):
     """Return a list of random gridded permutations, some of them twice."""
-    gps = [random_griddedperm(rng, *grid, rng.choice(lengths)) for _ in range(number)]
-    return gps + gps[: number // 4]
+    griddedperms = [
+        random_griddedperm(random, *grid, random.choice(lengths)) for _ in range(number)
+    ]
+    return griddedperms + griddedperms[: number // 4]
 
 
 def increasing(lengths):
@@ -36,9 +38,9 @@ def increasing(lengths):
     return [GriddedPerm.single_cell(range(length), (0, 0)) for length in lengths]
 
 
-def contains_one(gp, others, proper):
-    """Return True if a subperm of gp is one of the others, which is the definition."""
-    return not set(others).isdisjoint(gp.all_subperms(proper=proper))
+def contains_one(griddedperm, members, proper):
+    """Return True if a subperm is one of the members, which is the definition."""
+    return not set(members).isdisjoint(griddedperm.all_subperms(proper=proper))
 
 
 @pytest.fixture(params=[ALWAYS, NEVER], ids=["table", "comparisons"])
@@ -65,15 +67,32 @@ def table_sizes(monkeypatch):
 
 @pytest.mark.parametrize("grid", GRIDS)
 def test_table_against_the_definition(grid):
-    rng = Random(0)
+    random = Random(0)
     for number in (0, 1, 2, 5, 10, 20) * 5:
-        gps = random_griddedperms(rng, grid, number, lengths=(1, 2, 3, 4))
-        table = ContainmentTable(gps)
-        for gp in gps + random_griddedperms(rng, grid, 20, lengths=range(7)):
-            contained = table.any_contained_in(gp.patt, gp.pos)
-            properly = table.any_properly_contained_in(gp.patt, gp.pos)
-            assert contained == contains_one(gp, gps, proper=False)
-            assert properly == contains_one(gp, gps, proper=True)
+        members = random_griddedperms(random, grid, number, lengths=(1, 2, 3, 4))
+        table = ContainmentTable(members)
+        others = random_griddedperms(random, grid, 20, lengths=range(7))
+        for griddedperm in members + others:
+            patt, pos = griddedperm.patt, griddedperm.pos
+            contained = table.any_contained_in(patt, pos)
+            properly = table.any_properly_contained_in(patt, pos)
+            assert contained == contains_one(griddedperm, members, proper=False)
+            assert properly == contains_one(griddedperm, members, proper=True)
+
+
+@pytest.mark.parametrize("grid", GRIDS)
+def test_table_with_long_griddedperms(grid):
+    """The only member is a longer one without one or two of its points."""
+    random = Random(4)
+    for _ in range(50):
+        longer, other = (random_griddedperm(random, *grid, 9) for _ in range(2))
+        member = longer.remove_point(random.randrange(9))
+        if random.random() < 0.5:
+            member = member.remove_point(random.randrange(8))
+        table = ContainmentTable([member])
+        assert table.any_contained_in(longer.patt, longer.pos)
+        contained = table.any_contained_in(other.patt, other.pos)
+        assert contained == contains_one(other, [member], proper=False)
 
 
 def test_table_with_the_empty_griddedperm():
@@ -102,41 +121,49 @@ def test_table_works_out_each_answer_once():
 
 @pytest.mark.parametrize(
     "lengths, number",
-    [([2] * 4, 16), ([2] * 10, 10), ([1, 1] + [2] * 10, 11), ([3] * 6, 24)],
+    [
+        ([2] * 4, 16),
+        ([2] * 10, 10),
+        ([1, 1] + [2] * 10, 11),
+        ([3] * 6, 24),
+        ([10] * 4, 4096),
+    ],
 )
 def test_is_cheaper_at_the_threshold(lengths, number):
-    """With this number of points as the others, the two ways cost the same.
+    """With this number of points as the members, the two ways cost the same.
 
     Each one longer than a point is compared with every point. Each point is an
     entry, one of length n adds 2^n, and an entry costs as much as 2 comparisons.
     """
-    gps = increasing(lengths)
+    griddedperms = increasing(lengths)
     points = [GriddedPerm.point_perm((x, 0)) for x in range(number + 1)]
-    assert not ContainmentTable.is_cheaper(gps, points[:number])
-    assert ContainmentTable.is_cheaper(gps, points)
+    assert not ContainmentTable.is_cheaper(griddedperms, points[:number])
+    assert ContainmentTable.is_cheaper(griddedperms, points)
 
 
 def test_is_cheaper_counts_the_shorter_ones_alone():
     """A gridded permutation can contain only a shorter one, or one equal to it."""
-    gps = increasing([2] * 100)
-    assert not ContainmentTable.is_cheaper(gps, increasing([2, 3] * 1000))
-    # The 2000 others and 100 * 4 more are 2400 entries, worth 100 * 48 comparisons.
-    assert not ContainmentTable.is_cheaper(gps, increasing([2, 3] * 976 + [1] * 48))
-    assert ContainmentTable.is_cheaper(gps, increasing([2, 3] * 975 + [1] * 50))
-    assert not ContainmentTable.is_cheaper([], gps)
-    assert not ContainmentTable.is_cheaper(gps, [])
+    pairs = increasing([2] * 100)
+    assert not ContainmentTable.is_cheaper(pairs, increasing([2, 3] * 1000))
+    # The 2000 members and 100 * 4 more are 2400 entries, worth 100 * 48 comparisons.
+    assert not ContainmentTable.is_cheaper(pairs, increasing([2, 3] * 976 + [1] * 48))
+    assert ContainmentTable.is_cheaper(pairs, increasing([2, 3] * 975 + [1] * 50))
+    assert not ContainmentTable.is_cheaper([], pairs)
+    assert not ContainmentTable.is_cheaper(pairs, [])
 
 
 @pytest.mark.usefixtures("either_way")
 @pytest.mark.parametrize("grid", GRIDS)
 def test_minimize_against_the_definition(grid):
-    rng = Random(1)
+    random = Random(1)
     for number in (0, 1, 2, 10, 40) * 4:
-        gps = random_griddedperms(rng, grid, number, lengths=(1, 2, 3, 4, 5))
-        minimal = GriddedPermReduction._minimize(gps)
+        griddedperms = random_griddedperms(random, grid, number, (1, 2, 3, 4, 5))
+        minimal = GriddedPermReduction._minimize(griddedperms)
         assert len(minimal) == len(set(minimal))
         assert set(minimal) == {
-            gp for gp in gps if not contains_one(gp, gps, proper=True)
+            griddedperm
+            for griddedperm in griddedperms
+            if not contains_one(griddedperm, griddedperms, proper=True)
         }
 
 
@@ -149,27 +176,27 @@ def test_minimize_with_the_empty_griddedperm():
 @pytest.mark.usefixtures("either_way")
 @pytest.mark.parametrize("grid", GRIDS)
 def test_remove_avoided_against_the_definition(grid):
-    rng = Random(2)
+    random = Random(2)
     emptied = kept = 0
     for number in (0, 1, 2, 10, 40) * 8:
-        obs = tuple(random_griddedperms(rng, grid, number, lengths=(2, 3, 4)))
-        reqs = [
-            tuple(random_griddedperms(rng, grid, size, lengths=(1, 2, 3, 4)))
-            for size in rng.choices((1, 4, 30), k=2)
+        obstructions = tuple(random_griddedperms(random, grid, number, (2, 3, 4)))
+        requirements = [
+            tuple(random_griddedperms(random, grid, size, (1, 2, 3, 4)))
+            for size in random.choices((1, 4, 30), k=2)
         ]
         expected = [
             {
-                gp
-                for gp in req
-                if not contains_one(gp, req, proper=True)
-                and not contains_one(gp, obs, proper=False)
+                griddedperm
+                for griddedperm in requirement
+                if not contains_one(griddedperm, requirement, proper=True)
+                and not contains_one(griddedperm, obstructions, proper=False)
             }
-            for req in reqs
+            for requirement in requirements
         ]
-        reduction = GriddedPermReduction(obs, (), manual=True)
-        result = reduction.remove_avoided(reqs)
+        reduction = GriddedPermReduction(obstructions, (), manual=True)
+        result = reduction.remove_avoided(requirements)
         if all(expected):
-            assert [set(req) for req in result] == expected
+            assert list(map(set, result)) == expected
             kept += 1
         else:
             assert result == [()]
@@ -177,16 +204,28 @@ def test_remove_avoided_against_the_definition(grid):
     assert emptied and kept
 
 
+@pytest.mark.usefixtures("either_way")
+def test_remove_avoided_with_the_empty_griddedperm():
+    empty, point = GriddedPerm.empty_perm(), GriddedPerm.point_perm((0, 0))
+    other_point = GriddedPerm.point_perm((1, 0))
+    reduction = GriddedPermReduction((), (), manual=True)
+    # The first requirement always holds. The one after it is kept.
+    requirements = [(point, empty), (other_point,)]
+    assert reduction.remove_avoided(requirements) == [(other_point,)]
+    # No gridded permutation avoids the empty one.
+    assert reduction.remove_avoided([(point,)], (empty,)) == [()]
+
+
 def test_same_tilings_either_way(monkeypatch):
-    rng = Random(3)
+    random = Random(3)
     for _ in range(40):
-        grid = rng.choice(GRIDS)
-        obs = random_griddedperms(rng, grid, 12, lengths=(2, 3, 4))
-        reqs = [random_griddedperms(rng, grid, 2, lengths=(1, 2)) for _ in range(2)]
+        grid = random.choice(GRIDS)
+        obstructions = random_griddedperms(random, grid, 12, (2, 3, 4))
+        requirements = [random_griddedperms(random, grid, 2, (1, 2)) for _ in range(2)]
         tilings = set()
         for value in (ALWAYS, NEVER):
             monkeypatch.setattr(ContainmentTable, "COMPARISONS_PER_ENTRY", value)
-            tilings.add(Tiling(obs, reqs))
+            tilings.add(Tiling(obstructions, requirements))
         assert len(tilings) == 1
 
 
