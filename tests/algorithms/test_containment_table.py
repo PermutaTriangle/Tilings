@@ -11,7 +11,7 @@ from tilings.algorithms import GriddedPermReduction
 from tilings.algorithms.containment_table import ContainmentTable
 
 # Values of COMPARISONS_PER_ENTRY that make every set worth a table, and none.
-ALWAYS, NEVER = 0, float("inf")
+ALWAYS, NEVER = -1, float("inf")
 GRIDS = [(1, 1), (2, 1), (1, 3), (3, 3)]
 
 
@@ -29,6 +29,11 @@ def random_griddedperms(rng, grid, number, lengths):
     """Return a list of random gridded permutations, some of them twice."""
     gps = [random_griddedperm(rng, *grid, rng.choice(lengths)) for _ in range(number)]
     return gps + gps[: number // 4]
+
+
+def increasing(lengths):
+    """Return an increasing permutation in one cell for each of the lengths."""
+    return [GriddedPerm.single_cell(range(length), (0, 0)) for length in lengths]
 
 
 def contains_one(gp, others, proper):
@@ -96,27 +101,30 @@ def test_table_works_out_each_answer_once():
 
 
 @pytest.mark.parametrize(
-    "lengths, number", [([1] * 16, 32), ([1] * 8 + [2] * 8, 48), ([2] * 12, 96)]
+    "lengths, number",
+    [([2] * 4, 16), ([2] * 10, 10), ([1, 1] + [2] * 10, 11), ([3] * 6, 24)],
 )
 def test_is_cheaper_at_the_threshold(lengths, number):
-    """With this number of others, the two ways cost the same by the rule.
+    """With this number of points as the others, the two ways cost the same.
 
-    Each of the others is one entry, one of length 1 adds 2 entries and one of
-    length 2 adds 4, and an entry costs as much as 8 comparisons.
+    Each one longer than a point is compared with every point. Each point is an
+    entry, one of length n adds 2^n, and an entry costs as much as 2 comparisons.
     """
-    gps = [GriddedPerm.single_cell(range(length), (0, 0)) for length in lengths]
-    others = [GriddedPerm.point_perm((x, 0)) for x in range(number + 1)]
-    assert not ContainmentTable.is_cheaper(gps, others[:number])
-    assert ContainmentTable.is_cheaper(gps, others)
+    gps = increasing(lengths)
+    points = [GriddedPerm.point_perm((x, 0)) for x in range(number + 1)]
+    assert not ContainmentTable.is_cheaper(gps, points[:number])
+    assert ContainmentTable.is_cheaper(gps, points)
 
 
-def test_is_cheaper_for_few():
-    points = [GriddedPerm.point_perm((x, 0)) for x in range(1000)]
-    assert not ContainmentTable.is_cheaper([], points)
-    assert not ContainmentTable.is_cheaper(points[:8], points)
-    assert ContainmentTable.is_cheaper(points[:9], points)
-    assert not ContainmentTable.is_cheaper(points, points[:16])
-    assert not ContainmentTable.is_cheaper(points, [])
+def test_is_cheaper_counts_the_shorter_ones_alone():
+    """A gridded permutation can contain only a shorter one, or one equal to it."""
+    gps = increasing([2] * 100)
+    assert not ContainmentTable.is_cheaper(gps, increasing([2, 3] * 1000))
+    # The 2000 others and 100 * 4 more are 2400 entries, worth 100 * 48 comparisons.
+    assert not ContainmentTable.is_cheaper(gps, increasing([2, 3] * 976 + [1] * 48))
+    assert ContainmentTable.is_cheaper(gps, increasing([2, 3] * 975 + [1] * 50))
+    assert not ContainmentTable.is_cheaper([], gps)
+    assert not ContainmentTable.is_cheaper(gps, [])
 
 
 @pytest.mark.usefixtures("either_way")
@@ -180,22 +188,23 @@ def test_same_tilings_either_way(monkeypatch):
 
 
 def test_tables_are_made_when_cheaper(table_sizes):
-    points = tuple(GriddedPerm.point_perm((x, 0)) for x in range(25))
-    # 24 * 24 comparisons cost as much as 24 entries and 24 * 2 more.
-    assert set(GriddedPermReduction._minimize(points[1:])) == set(points[1:])
-    assert GriddedPermReduction._avoiders(points[1:], points[1:]) == ()
-    assert table_sizes == []
-    assert set(GriddedPermReduction._minimize(points)) == set(points)
-    assert table_sizes == [25]
-    assert GriddedPermReduction._avoiders(points, points[1:]) == points[:1]
-    assert table_sizes == [25, 24]
+    points = tuple(GriddedPerm.point_perm((x, 0)) for x in range(21))
+    pairs = tuple(GriddedPerm.single_cell((0, 1), (x, 1)) for x in range(12))
+    # 20 * 12 comparisons cost as much as 20 + 12 entries and 20 * 2 + 12 * 4 more.
+    for minimal, sizes in ((points[1:] + pairs, []), (points + pairs, [33])):
+        assert set(GriddedPermReduction._minimize(minimal)) == set(minimal)
+        assert table_sizes == sizes
+    # 10 * 10 comparisons cost as much as 10 entries and 10 * 4 more.
+    for obstructions, sizes in ((points[:10], [33]), (points[:11], [33, 11])):
+        assert GriddedPermReduction._avoiders(pairs[:10], obstructions) == pairs[:10]
+        assert table_sizes == sizes
 
 
 def test_placement_with_tables(table_sizes):
-    # The permutations of length at most 3, with the topmost point placed.
-    tiling = Tiling.from_perms(Perm.of_length(4))
+    # The permutations of length at most 4, with the topmost point placed.
+    tiling = Tiling.from_perms(Perm.of_length(5))
     assert table_sizes == []
     placed = tiling.place_point_in_cell((0, 0), DIR_NORTH)
     assert table_sizes
-    counts = [len(list(placed.objects_of_size(length))) for length in range(6)]
-    assert counts == [0, 1, 2, 6, 0, 0]
+    counts = [len(list(placed.objects_of_size(length))) for length in range(7)]
+    assert counts == [0, 1, 2, 6, 24, 0, 0]

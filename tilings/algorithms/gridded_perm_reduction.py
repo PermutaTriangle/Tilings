@@ -358,7 +358,11 @@ class GriddedPermReduction:
             return tuple(
                 gp for gp in griddedperms if not table.contained_in(gp.patt, gp.pos)
             )
-        return tuple(gp for gp in griddedperms if gp.avoids(*obstructions))
+        return tuple(
+            gp
+            for gp in griddedperms
+            if gp.avoids(*(ob for ob in obstructions if len(ob) <= len(gp)))
+        )
 
     @staticmethod
     def _minimize(griddedperms: Iterable[GriddedPerm]) -> Tuple[GriddedPerm, ...]:

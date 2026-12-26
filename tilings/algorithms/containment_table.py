@@ -1,3 +1,4 @@
+from bisect import bisect_left
 from typing import Collection, Dict, Tuple
 
 from permuta import Perm
@@ -27,9 +28,10 @@ class ContainmentTable:
         False
     """
 
-    # An entry in a table is taken to cost as much as this many comparisons. Timed with
-    # PyPy, 6 made the searches for a class with one long pattern slower, and 8 did not.
-    COMPARISONS_PER_ENTRY = 8
+    # An entry in a table is taken to cost as much as this many comparisons. In searches
+    # timed with PyPy, 1 made too many tables for classes with a few long patterns, and
+    # 3 made too few for classes with many patterns.
+    COMPARISONS_PER_ENTRY = 2
 
     def __init__(self, griddedperms: Collection[GriddedPerm]) -> None:
         self._contains_one: Dict[Tuple[Perm, Position], bool] = {
@@ -41,22 +43,22 @@ class ContainmentTable:
     def is_cheaper(
         cls, griddedperms: Collection[GriddedPerm], others: Collection[GriddedPerm]
     ) -> bool:
-        """Return True if a table is likely to be faster than comparing every pair.
+        """Return True if a table is likely to be faster than comparisons.
 
-        Without a table, each gridded permutation is compared with each of the
-        others. A table has an entry for each of the others, and a gridded
+        Without a table, each gridded permutation is compared with the shorter ones
+        among the others. A table has an entry for each of the others, and a gridded
         permutation of length n adds at most 2^n, one for each subset of its points.
-        So a table is for many gridded permutations that are not too long.
 
         Examples:
             >>> for length in (5, 6):
-            ...     perms = Perm.of_length(length)
+            ...     perms = Perm.up_to_length(length)
             ...     gps = [GriddedPerm.single_cell(perm, (0, 0)) for perm in perms]
             ...     print(len(gps), ContainmentTable.is_cheaper(gps, gps))
-            120 False
-            720 True
+            154 False
+            874 True
         """
-        comparisons = len(griddedperms) * len(others)
+        lengths = sorted(map(len, others))
+        comparisons = sum(bisect_left(lengths, len(gp)) for gp in griddedperms)
         entries = len(others) + sum(2 ** len(gp) for gp in griddedperms)
         return comparisons > cls.COMPARISONS_PER_ENTRY * entries
 
