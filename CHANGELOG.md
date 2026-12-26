@@ -234,6 +234,10 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   changes.
 - A `DeflationStrategy` no longer decomposes a tiling whose cell
   `DeflationFactory` would not deflate (`DeflationFactory.deflatable`, new).
+- `GriddedPermReduction` is faster on tilings with many obstructions, such as those
+  made by placing points in a class with many patterns. For a large set of gridded
+  permutations it looks up which ones contain another in a `ContainmentTable`,
+  instead of comparing them pair by pair.
 
 ### Removed
 
