@@ -356,8 +356,9 @@ class GriddedPermReduction:
         if ContainmentTable.is_cheaper(griddedperms, obstructions):
             table = ContainmentTable(obstructions)
             return tuple(
-                gp for gp in griddedperms if not table.contained_in(gp.patt, gp.pos)
+                gp for gp in griddedperms if not table.any_contained_in(gp.patt, gp.pos)
             )
+        # A gridded permutation cannot contain a longer one.
         return tuple(
             gp
             for gp in griddedperms
@@ -382,7 +383,7 @@ class GriddedPermReduction:
             return tuple(
                 gp
                 for gp in distinct
-                if not table.properly_contained_in(gp.patt, gp.pos)
+                if not table.any_properly_contained_in(gp.patt, gp.pos)
             )
         perms_by_size: Dict[int, List[GriddedPerm]] = defaultdict(list)
         for gp in distinct:

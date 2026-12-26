@@ -70,33 +70,33 @@ def test_table_against_the_definition(grid):
         gps = random_griddedperms(rng, grid, number, lengths=(1, 2, 3, 4))
         table = ContainmentTable(gps)
         for gp in gps + random_griddedperms(rng, grid, 20, lengths=range(7)):
-            assert table.contained_in(gp.patt, gp.pos) == contains_one(gp, gps, False)
-            assert table.properly_contained_in(gp.patt, gp.pos) == contains_one(
-                gp, gps, True
-            )
+            contained = table.any_contained_in(gp.patt, gp.pos)
+            properly = table.any_properly_contained_in(gp.patt, gp.pos)
+            assert contained == contains_one(gp, gps, proper=False)
+            assert properly == contains_one(gp, gps, proper=True)
 
 
 def test_table_with_the_empty_griddedperm():
     empty, point = GriddedPerm.empty_perm(), GriddedPerm.point_perm((0, 0))
     table = ContainmentTable([empty])
-    assert table.contained_in(empty.patt, empty.pos)
-    assert table.contained_in(point.patt, point.pos)
-    assert not table.properly_contained_in(empty.patt, empty.pos)
-    assert table.properly_contained_in(point.patt, point.pos)
+    assert table.any_contained_in(empty.patt, empty.pos)
+    assert table.any_contained_in(point.patt, point.pos)
+    assert not table.any_properly_contained_in(empty.patt, empty.pos)
+    assert table.any_properly_contained_in(point.patt, point.pos)
 
 
 def test_table_works_out_each_answer_once():
     lengths = []
 
     class Recorded(ContainmentTable):
-        def properly_contained_in(self, patt, pos):
+        def any_properly_contained_in(self, patt, pos):
             lengths.append(len(patt))
-            return super().properly_contained_in(patt, pos)
+            return super().any_properly_contained_in(patt, pos)
 
     table = Recorded([GriddedPerm.single_cell((1, 0), (0, 0))])
     # An increasing permutation has one smaller one of each length.
     for _ in range(2):
-        assert not table.contained_in(Perm.identity(9), ((0, 0),) * 9)
+        assert not table.any_contained_in(Perm.identity(9), ((0, 0),) * 9)
     assert lengths == [9, 8, 7, 6, 5, 4, 3, 2]
 
 
@@ -135,7 +135,9 @@ def test_minimize_against_the_definition(grid):
         gps = random_griddedperms(rng, grid, number, lengths=(1, 2, 3, 4, 5))
         minimal = GriddedPermReduction._minimize(gps)
         assert len(minimal) == len(set(minimal))
-        assert set(minimal) == {gp for gp in gps if not contains_one(gp, gps, True)}
+        assert set(minimal) == {
+            gp for gp in gps if not contains_one(gp, gps, proper=True)
+        }
 
 
 @pytest.mark.usefixtures("either_way")
@@ -159,7 +161,8 @@ def test_remove_avoided_against_the_definition(grid):
             {
                 gp
                 for gp in req
-                if not contains_one(gp, req, True) and not contains_one(gp, obs, False)
+                if not contains_one(gp, req, proper=True)
+                and not contains_one(gp, obs, proper=False)
             }
             for req in reqs
         ]

@@ -22,9 +22,9 @@ class ContainmentTable:
 
     Examples:
         >>> table = ContainmentTable([GriddedPerm((0, 1), ((0, 0), (1, 0)))])
-        >>> table.contained_in(Perm((0, 2, 1)), ((0, 0), (0, 0), (1, 0)))
+        >>> table.any_contained_in(Perm((0, 2, 1)), ((0, 0), (0, 0), (1, 0)))
         True
-        >>> table.contained_in(Perm((2, 1, 0)), ((0, 0), (0, 0), (1, 0)))
+        >>> table.any_contained_in(Perm((2, 1, 0)), ((0, 0), (0, 0), (1, 0)))
         False
     """
 
@@ -62,33 +62,33 @@ class ContainmentTable:
         entries = len(others) + sum(2 ** len(gp) for gp in griddedperms)
         return comparisons > cls.COMPARISONS_PER_ENTRY * entries
 
-    def contained_in(self, patt: Perm, pos: Position) -> bool:
+    def any_contained_in(self, patt: Perm, pos: Position) -> bool:
         """Return True if the gridded permutation contains one of the set.
 
         Examples:
             >>> table = ContainmentTable([GriddedPerm.point_perm((1, 0))])
-            >>> table.contained_in(Perm((0,)), ((1, 0),))
+            >>> table.any_contained_in(Perm((0,)), ((1, 0),))
             True
-            >>> table.contained_in(Perm((0,)), ((0, 0),))
+            >>> table.any_contained_in(Perm((0,)), ((0, 0),))
             False
         """
         contains_one = self._contains_one.get((patt, pos))
         if contains_one is None:
-            contains_one = self.properly_contained_in(patt, pos)
+            contains_one = self.any_properly_contained_in(patt, pos)
             self._contains_one[patt, pos] = contains_one
         return contains_one
 
-    def properly_contained_in(self, patt: Perm, pos: Position) -> bool:
+    def any_properly_contained_in(self, patt: Perm, pos: Position) -> bool:
         """Return True if the gridded permutation contains a shorter one of the set.
 
         Examples:
             >>> table = ContainmentTable([GriddedPerm.point_perm((1, 0))])
-            >>> table.properly_contained_in(Perm((0, 1)), ((0, 0), (1, 0)))
+            >>> table.any_properly_contained_in(Perm((0, 1)), ((0, 0), (1, 0)))
             True
-            >>> table.properly_contained_in(Perm((0,)), ((1, 0),))
+            >>> table.any_properly_contained_in(Perm((0,)), ((1, 0),))
             False
         """
         return len(patt) > self._shortest and any(
-            self.contained_in(patt.remove(index), pos[:index] + pos[index + 1 :])
+            self.any_contained_in(patt.remove(index), pos[:index] + pos[index + 1 :])
             for index in range(len(patt))
         )
