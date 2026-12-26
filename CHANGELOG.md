@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 - Python 3.15 is the primary version for linting, packaging, and cross-platform
   tests, with compatibility tests for CPython 3.11 through 3.14.
 - Black targets Python 3.11, the minimum supported version.
+- `GriddedPermReduction` is faster on tilings with many obstructions, such as those
+  made by placing points in a class with many patterns. For a large set of gridded
+  permutations it looks up which ones contain another in a `ContainmentTable`,
+  instead of comparing them pair by pair.
 
 ### Added
 - Required CI coverage for stable PyPy 3.12 alongside PyPy 3.11.

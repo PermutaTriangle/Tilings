@@ -84,7 +84,12 @@ class GriddedPerm(CombinatorialObject):
         # positions of self could potentially contain the positions of patt,
         # and only if so does it check if there is an occurrence of patt in
         # self. We also cached GriddedPerm.len at this time.
-        return self.contains_pos(patt) and any(True for _ in patt.occurrences_in(self))
+        # The first occurrence is taken with next, as contains calls this inside any,
+        # and PyPy can compile one any inside another into much slower code.
+        return (
+            self.contains_pos(patt)
+            and next(patt.occurrences_in(self), None) is not None
+        )
 
     def contains_patt_proper(self, patt: "GriddedPerm") -> bool:
         """Returns true if self contains a proper occurrence of patt."""
