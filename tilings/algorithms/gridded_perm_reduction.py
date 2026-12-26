@@ -4,6 +4,7 @@ from itertools import chain, islice
 from typing import Callable, Dict, Iterable, List, Optional, Set, Tuple
 
 from ..griddedperm import GriddedPerm
+from .containment_table import ContainmentTable
 from .minimal_gridded_perms import MinimalGriddedPerms
 
 Cell = Tuple[int, int]
@@ -273,10 +274,8 @@ class GriddedPermReduction:
             # contain this requirement
             if not all(requirement):
                 continue
-            cleanreq = tuple(
-                gp
-                for gp in GriddedPermReduction._minimize(requirement)
-                if gp.avoids(*obstructions)
+            cleanreq = GriddedPermReduction._avoiders(
+                GriddedPermReduction._minimize(requirement), obstructions
             )
             # If cleanreq is empty, then can not contain this requirement so
             # the tiling is empty.
@@ -342,12 +341,47 @@ class GriddedPermReduction:
         )
 
     @staticmethod
+    def _avoiders(
+        griddedperms: Tuple[GriddedPerm, ...], obstructions: Tuple[GriddedPerm, ...]
+    ) -> Tuple[GriddedPerm, ...]:
+        """
+        Return the gridded permutations that avoid all of the obstructions.
+
+        Examples:
+            >>> increasing = GriddedPerm.single_cell((0, 1), (0, 0))
+            >>> decreasing = GriddedPerm.single_cell((1, 0), (0, 0))
+            >>> GriddedPermReduction._avoiders((increasing, decreasing), (increasing,))
+            (GriddedPerm((1, 0), ((0, 0), (0, 0))),)
+        """
+        if ContainmentTable.is_cheaper(griddedperms, obstructions):
+            table = ContainmentTable(obstructions)
+            return tuple(
+                gp for gp in griddedperms if not table.contained_in(gp.patt, gp.pos)
+            )
+        return tuple(gp for gp in griddedperms if gp.avoids(*obstructions))
+
+    @staticmethod
     def _minimize(griddedperms: Iterable[GriddedPerm]) -> Tuple[GriddedPerm, ...]:
         """
-        Removes non-minimal gridded permutations from the set.
+        Return the minimal gridded permutations, those that contain none of the
+        others. Each is returned once, and they are in no particular order.
+
+        Examples:
+            >>> smaller = GriddedPerm.single_cell((0, 1), (0, 0))
+            >>> larger = GriddedPerm.single_cell((0, 2, 1), (0, 0))
+            >>> GriddedPermReduction._minimize([larger, smaller, smaller])
+            (GriddedPerm((0, 1), ((0, 0), (0, 0))),)
         """
+        distinct = set(griddedperms)
+        if ContainmentTable.is_cheaper(distinct, distinct):
+            table = ContainmentTable(distinct)
+            return tuple(
+                gp
+                for gp in distinct
+                if not table.properly_contained_in(gp.patt, gp.pos)
+            )
         perms_by_size: Dict[int, List[GriddedPerm]] = defaultdict(list)
-        for gp in griddedperms:
+        for gp in distinct:
             perms_by_size[len(gp)].append(gp)
         sizes = sorted(perms_by_size.keys())
         if not sizes:
