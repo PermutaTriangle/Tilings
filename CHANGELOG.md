@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 - Black targets Python 3.11, the minimum supported version.
 
 ### Added
+- `Tiling.symmetry_invariant`, a number that a tiling shares with all its symmetric
+  images. A search can use it to notice an image without making all of them.
 - Required CI coverage for stable PyPy 3.12 alongside PyPy 3.11.
 
 ### Fixed

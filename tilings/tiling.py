@@ -45,6 +45,7 @@ from .algorithms import (
     SubclassVerificationAlgorithm,
     SubobstructionInferral,
     guess_obstructions,
+    symmetry_invariant,
 )
 from .assumptions import (
     ComponentAssumption,
@@ -987,6 +988,23 @@ class Tiling(CombinatorialClass):
             return (cell[1], self.dimensions[0] - cell[0] - 1)
 
         return self._transform(rotate90_cell, lambda gp: gp.rotate90(rotate90_cell))
+
+    def symmetry_invariant(self) -> int:
+        """Return a number that the tiling shares with all its symmetric images.
+
+        So a search that meets a tiling can tell whether it may have met an image of it
+        before, without making the images. Two tilings with the same number are nearly
+        always images of each other, but not always, as the number comes from hashes.
+        It should not be stored, as another version of Python may give another number.
+
+        Examples:
+            >>> invariant = Tiling.from_string("0132").symmetry_invariant()
+            >>> invariant == Tiling.from_string("3201").symmetry_invariant()
+            True
+            >>> invariant == Tiling.from_string("0123").symmetry_invariant()
+            False
+        """
+        return symmetry_invariant(self)
 
     def all_symmetries(self) -> Set["Tiling"]:
         """
