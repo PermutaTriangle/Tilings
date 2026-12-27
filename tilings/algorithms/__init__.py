@@ -18,6 +18,7 @@ from .requirement_placement import RequirementPlacement
 from .row_col_separation import RowColSeparation
 from .sliding import Sliding
 from .subclass_verification import SubclassVerificationAlgorithm
+from .symmetry_invariant import symmetry_invariant
 
 __all__ = [
     "LocalEnumeration",
@@ -42,4 +43,5 @@ __all__ = [
     "guess_obstructions",
     "KnuthSlide",
     "Sliding",
+    "symmetry_invariant",
 ]

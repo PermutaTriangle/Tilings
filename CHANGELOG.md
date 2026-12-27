@@ -69,6 +69,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   untracked fusion and the slide as an initial strategy finds an untracked one,
   and the GuidedSearcher, with that pack, makes from it a tracked one that counts
   the class.
+- `Tiling.symmetry_invariant`, a number that a tiling shares with all its symmetric
+  images. A search can use it to notice an image without making all of them.
 - Required CI coverage for stable PyPy 3.12 alongside PyPy 3.11.
 - `ReductionFactory` and `ReductionStrategy`, the reduction of a set of cells: the
   cells are made increasing or decreasing, and their own tiling is counted beside
