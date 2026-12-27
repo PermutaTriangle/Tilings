@@ -211,6 +211,23 @@ class TestOneByOneCounting:
         for coefficient in taylor_expand(difference, self.SIZE):
             assert sympy.expand(coefficient) == 0
 
+    @pytest.mark.parametrize("basis", [SCHRODER, "012_021"])
+    def test_form_of_the_equation(self, basis):
+        """
+        The equation is PermPAL's polynomial, solved for the function if it is rational.
+        """
+        x = sympy.Symbol("x")
+        tiling = self.one_by_one(basis)
+        function = tiling.get_function(lambda _: 0)
+        expected = {
+            SCHRODER: function**2 + (x - 2) * function + 2,
+            "012_021": (1 - x) / (1 - 2 * x),
+        }
+        rule = OneByOneVerificationStrategy()(tiling)
+        equation = rule.get_equation(lambda _: function)
+        assert equation.lhs == function
+        assert sympy.cancel(equation.rhs - expected[basis]) == 0
+
     @pytest.mark.parametrize(
         "assumptions",
         [
