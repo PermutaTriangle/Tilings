@@ -19,6 +19,15 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 ### Fixed
 - Install the dependencies of PyPy's bundled cffi and HPy packages in tox so
   dependency checks pass.
+- `OneByOneVerificationStrategy` counts a tiling with a requirement or with its
+  points tracked in every method, not in `get_terms` alone. Where PermPAL gave
+  the specification, `get_genf` was that of the whole class; where a pack gave
+  it, `get_objects` had no objects if the points were tracked, and refused two
+  requirement lists. An assumption that tracks anything else, such as
+  components, now raises a `NotImplementedError`.
+- `LocalEnumeration.get_genf` counts the tracked points of a 1x1 tiling. The
+  equation of a one by one verified tiling uses it, and was wrong for one with
+  its points tracked and a requirement of more than a point.
 - A `Tiling` no longer drops two requirement lists that imply each other, such
   as `[12]` and `[12, 123]`: `GriddedPermReduction.remove_redundant` tests each
   list against the lists it kept before it, so one of the two stays.
