@@ -11,6 +11,7 @@ import pytest
 import requests
 import sympy
 
+from comb_spec_searcher import CombinatorialSpecification
 from comb_spec_searcher.exception import StrategyDoesNotApply
 from comb_spec_searcher.utils import taylor_expand
 from permuta import Perm
@@ -22,9 +23,12 @@ from tilings.assumptions import (
     TrackingAssumption,
 )
 from tilings.strategies import (
+    InsertionEncodingVerificationStrategy,
     MonotoneTreeVerificationStrategy,
     OneByOneVerificationStrategy,
 )
+from tilings.strategies.obstruction_inferral import ObstructionInferralStrategy
+from tilings.strategies.requirement_insertion import RequirementInsertionStrategy
 from tilings.tilescope import TileScope, TileScopePack
 
 # Two classes that no pack of one by one verification suits. The second has the
@@ -33,30 +37,48 @@ SCHRODER = "0231_2031"
 INCREASING_OR_AV_012 = "0132_0213_0231_0312_1023_1203_1230_2013_3012"
 
 
+def increasing_or_av_012():
+    """
+    Return a specification of INCREASING_OR_AV_012: a permutation of the class is
+    increasing, or it has a descent and avoids 012.
+
+    It is written out, since a search can also find others that are as small. When a
+    slow moment lets it go on for longer, their tilings can be of classes for which
+    `permpal` has no answer.
+    """
+    tiling = Tiling.from_string(INCREASING_OR_AV_012)
+    insertion = RequirementInsertionStrategy([GriddedPerm.single_cell((1, 0), (0, 0))])
+    increasing, others = insertion(tiling).children
+    inferral = ObstructionInferralStrategy([GriddedPerm.single_cell((0, 1, 2), (0, 0))])
+    rules = [
+        insertion(tiling),
+        InsertionEncodingVerificationStrategy()(increasing),
+        inferral(others),
+        OneByOneVerificationStrategy()(inferral(others).children[0]),
+    ]
+    return CombinatorialSpecification(tiling, rules)
+
+
 @pytest.fixture(scope="module")
 def permpal_answers():
     """
     What stands in for PermPAL's answer, as JSON, for each class that `permpal` has.
 
     The polynomials and the generating functions are PermPAL's, but for that of
-    01_210, a finite class that PermPAL has no page for. The specifications are found
+    01_210, a finite class that PermPAL has no page for. The specifications are made
     here. PermPAL's own for INCREASING_OR_AV_012 has catalytic variables, so it gives
     no generating function.
     """
-
-    def spec_json(basis, length):
-        pack = TileScopePack.point_placements(length)
-        return TileScope(Tiling.from_string(basis), pack).auto_search().to_jsonable()
-
+    schroder = TileScope(SCHRODER, TileScopePack.point_placements()).auto_search()
     catalan = "(1 - sqrt(1 - 4*x))/(2*x)"
     answers = {
         SCHRODER: {
-            "specs_and_eqs": [{"spec_json": spec_json(SCHRODER, 1)}],
+            "specs_and_eqs": [{"spec_json": schroder.to_jsonable()}],
             "min_poly_maple": "F(x)^2+(x-3)*F(x)+2 = 0",
             "generating_function_sympy": "(3 - x - sqrt(x**2 - 6*x + 1))/2",
         },
         INCREASING_OR_AV_012: {
-            "specs_and_eqs": [{"spec_json": spec_json(INCREASING_OR_AV_012, 3)}],
+            "specs_and_eqs": [{"spec_json": increasing_or_av_012().to_jsonable()}],
             "generating_function_sympy": f"{catalan} + x**3/(1 - x)",
         },
         "012": {
@@ -188,6 +210,23 @@ class TestOneByOneCounting:
         difference = (equation.lhs - equation.rhs).subs(function, polynomial)
         for coefficient in taylor_expand(difference, self.SIZE):
             assert sympy.expand(coefficient) == 0
+
+    @pytest.mark.parametrize("basis", [SCHRODER, "012_021"])
+    def test_form_of_the_equation(self, basis):
+        """
+        The equation is PermPAL's polynomial, solved for the function if it is rational.
+        """
+        x = sympy.Symbol("x")
+        tiling = self.one_by_one(basis)
+        function = tiling.get_function(lambda _: 0)
+        expected = {
+            SCHRODER: function**2 + (x - 2) * function + 2,
+            "012_021": (1 - x) / (1 - 2 * x),
+        }
+        rule = OneByOneVerificationStrategy()(tiling)
+        equation = rule.get_equation(lambda _: function)
+        assert equation.lhs == function
+        assert sympy.cancel(equation.rhs - expected[basis]) == 0
 
     @pytest.mark.parametrize(
         "assumptions",
