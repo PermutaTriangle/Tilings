@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 - Python 3.15 is the primary version for linting, packaging, and cross-platform
   tests, with compatibility tests for CPython 3.11 through 3.14.
 - Black targets Python 3.11, the minimum supported version.
+- `TrackedClassDB.is_empty` uses the label it is given, in place of looking the
+  tiling up, so searches with a `TrackedSearcher` spend less time on lookups.
 
 ### Added
 - Required CI coverage for stable PyPy 3.12 alongside PyPy 3.11.
