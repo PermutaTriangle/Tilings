@@ -13,6 +13,7 @@ from tilings.assumptions import SumComponentAssumption, TrackingAssumption
 from tilings.strategies import (
     BasicVerificationStrategy,
     ElementaryVerificationStrategy,
+    FactorFactory,
     InsertionEncodingVerificationStrategy,
     LocallyFactorableVerificationStrategy,
     LocalVerificationStrategy,
@@ -23,7 +24,6 @@ from tilings.strategies import (
 )
 from tilings.strategies.detect_components import DetectComponentsStrategy
 from tilings.strategies.experimental_verification import SubclassVerificationStrategy
-from tilings.strategies.factor import FactorStrategy
 from tilings.tilescope import TileScopePack
 
 
@@ -664,7 +664,7 @@ class TestInsertionEncodingVerificationStrategy(CommonTest):
                 GriddedPerm.single_cell((0, 1), (1, 1)),
             ]
         )
-        factor_rule = FactorStrategy([((0, 0),), ((1, 1),)])(root)
+        factor_rule = next(FactorFactory()(root))(root)
         specification = CombinatorialSpecification(
             root, [factor_rule, *map(strategy, factor_rule.children)]
         )
