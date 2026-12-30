@@ -642,7 +642,7 @@ class TestInsertionEncodingVerificationStrategy(CommonTest):
         strategy.get_terms(one_row, 3)
         assert strategy == InsertionEncodingVerificationStrategy()
         assert strategy != InsertionEncodingVerificationStrategy(ignore_parent=True)
-        assert strategy != BasicVerificationStrategy()
+        assert strategy != MonotoneTreeVerificationStrategy(ignore_parent=False)
 
     @pytest.mark.timeout(60)
     def test_component_assumption_refused(self, strategy):
