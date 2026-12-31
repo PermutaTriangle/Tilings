@@ -1,6 +1,9 @@
+import itertools
+
 import pytest
 
 from comb_spec_searcher.class_db import ClassDB
+from permuta import Perm
 from tilings.assumptions import SkewComponentAssumption, TrackingAssumption
 from tilings.griddedperm import GriddedPerm
 from tilings.tilescope import TrackedClassDB
@@ -78,3 +81,27 @@ def test_is_empty_does_not_look_up_a_labelled_tiling(empty, not_empty, monkeypat
     ] == [False, True]
     with pytest.raises(AssertionError):
         classdb.is_empty(not_empty)
+
+
+def test_is_empty_from_label_256_on():
+    """The label of a tiling without assumptions is kept in bytes, two from 256 on."""
+    patts = itertools.islice(Perm.of_length(6), 300)
+    tilings = [Tiling([GriddedPerm.single_cell(patt, (0, 0))]) for patt in patts]
+    classdb = TrackedClassDB()
+    assert [classdb.get_label(tiling) for tiling in tilings] == list(range(300))
+    for label, tiling in enumerate(tilings):
+        classdb.set_empty(tiling, label > 255)
+    for label, tiling in enumerate(tilings):
+        assert classdb.is_empty(tiling, label) == (label > 255)
+
+
+def test_is_empty_asks_a_tiling_once(empty, monkeypatch):
+    classdb = TrackedClassDB()
+    label = classdb.get_label(tracked(empty))
+    assert classdb.is_empty(tracked(empty), label)
+    # from here on, asking the tiling itself is an error
+    monkeypatch.setattr(Tiling, "is_empty", None)
+    assert classdb.is_empty(tracked(empty), label)
+    assert classdb.is_empty(empty)
+    classdb.set_empty(label, False)
+    assert not classdb.is_empty(tracked(empty), label)
