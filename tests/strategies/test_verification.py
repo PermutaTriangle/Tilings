@@ -639,9 +639,13 @@ class TestInsertionEncodingVerificationStrategy(CommonTest):
         assert strategy.get_specification(one_row) is specification
 
     def test_equality_after_counting(self, strategy, one_row):
+        class Subclass(InsertionEncodingVerificationStrategy):
+            pass
+
         strategy.get_terms(one_row, 3)
         assert strategy == InsertionEncodingVerificationStrategy()
         assert strategy != InsertionEncodingVerificationStrategy(ignore_parent=True)
+        assert strategy != Subclass()
         assert strategy != MonotoneTreeVerificationStrategy(ignore_parent=False)
 
     @pytest.mark.timeout(60)

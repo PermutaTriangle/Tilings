@@ -785,7 +785,10 @@ class InsertionEncodingVerificationStrategy(TileScopeVerificationStrategy):
         # The specifications found so far do not tell two strategies apart.
         if not isinstance(other, InsertionEncodingVerificationStrategy):
             return NotImplemented
-        return self.ignore_parent == other.ignore_parent
+        return (
+            self.__class__ == other.__class__
+            and self.ignore_parent == other.ignore_parent
+        )
 
     def pack(self, comb_class: Tiling) -> StrategyPack:
         # pylint: disable=import-outside-toplevel
