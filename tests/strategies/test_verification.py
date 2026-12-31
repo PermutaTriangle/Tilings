@@ -9,7 +9,11 @@ from comb_spec_searcher.strategies import VerificationRule
 from comb_spec_searcher.utils import taylor_expand
 from permuta import Perm
 from tilings import GriddedPerm, Tiling
-from tilings.assumptions import SumComponentAssumption, TrackingAssumption
+from tilings.assumptions import (
+    SkewComponentAssumption,
+    SumComponentAssumption,
+    TrackingAssumption,
+)
 from tilings.strategies import (
     BasicVerificationStrategy,
     ElementaryVerificationStrategy,
@@ -618,6 +622,16 @@ class TestInsertionEncodingVerificationStrategy(CommonTest):
             for size in range(6):
                 assert strategy.get_terms(tiling, size) == tiling.get_terms(size)
 
+    def test_same_tiling_with_other_assumptions(self, strategy, one_row):
+        # in a search one strategy can verify a tiling several times, with other cells
+        # tracked each time
+        first = TrackingAssumption.from_cells([(0, 0)])
+        second = TrackingAssumption.from_cells([(1, 0)])
+        both = TrackingAssumption.from_cells([(0, 0), (1, 0)])
+        for assumptions in [[], [first], [second], [both], [first, second]]:
+            tiling = one_row.add_assumptions(assumptions)
+            assert strategy.get_terms(tiling, 4) == tiling.get_terms(4)
+
     def test_random_sample(self, strategy, one_row, one_column):
         for tiling in (one_row, one_column):
             # each of the at most 8 gridded permutations is missed with a
@@ -649,10 +663,19 @@ class TestInsertionEncodingVerificationStrategy(CommonTest):
         assert strategy != MonotoneTreeVerificationStrategy(ignore_parent=False)
 
     @pytest.mark.timeout(60)
-    def test_component_assumption_refused(self, strategy):
-        # the search for a specification of this tiling never ends
-        tiling = Tiling.from_string("132_312_321").add_assumption(
-            SumComponentAssumption.from_cells([(0, 0)])
+    @pytest.mark.parametrize(
+        "kinds",
+        [
+            [SumComponentAssumption],
+            [SkewComponentAssumption],
+            [SumComponentAssumption, TrackingAssumption],
+            [SkewComponentAssumption, TrackingAssumption],
+        ],
+    )
+    def test_component_assumption_refused(self, strategy, kinds):
+        # the search for a specification of such a tiling may never end
+        tiling = Tiling.from_string("132_312_321").add_assumptions(
+            kind.from_cells([(0, 0)]) for kind in kinds
         )
         assert strategy.verified(tiling)
         with pytest.raises(NotImplementedError):
@@ -1216,7 +1239,8 @@ class TestOneByOneVerificationStrategy(CommonTest):
         ]
 
     def test_get_terms_with_insertion_encoding_leaf(self, strategy):
-        # the specification has the leaf Av(12), verified by the insertion encoding
+        # the smallest specification has the leaf Av(12), verified by the insertion
+        # encoding
         tiling = Tiling.from_string("123_3412")
         assert [strategy.get_terms(tiling, size)[()] for size in range(7)] == [
             1,
