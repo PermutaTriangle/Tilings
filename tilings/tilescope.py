@@ -615,8 +615,20 @@ class TrackedClassDB(ClassDB[Tiling]):
     def is_empty(self, comb_class: Tiling, label: Optional[int] = None) -> bool:
         """
         Return True if combinatorial class is set to be empty, False if not.
+
+        Without the label, the tiling is compressed to look it up, which is slow.
+
+        Examples:
+            >>> classdb = TrackedClassDB()
+            >>> tiling = Tiling.from_string("132")
+            >>> label = classdb.get_label(tiling)
+            >>> classdb.is_empty(tiling, label)
+            False
         """
-        return bool(self.classdb.is_empty(comb_class.remove_assumptions()))
+        if label is None:
+            return bool(self.classdb.is_empty(comb_class.remove_assumptions()))
+        underlying_label, _ = self._decompress_key(self.label_to_tilings[label])
+        return bool(self.classdb.is_empty(comb_class, underlying_label))
 
     def set_empty(self, key: Key, empty: bool = True) -> None:
         """
