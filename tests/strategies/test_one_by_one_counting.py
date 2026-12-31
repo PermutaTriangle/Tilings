@@ -70,6 +70,8 @@ def permpal_answers():
     no generating function.
     """
     schroder = TileScope(SCHRODER, TileScopePack.point_placements()).auto_search()
+    rows = TileScopePack.row_and_col_placements(row_only=True)
+    av_012 = TileScope("012", rows.make_fusion(tracked=True)).auto_search()
     catalan = "(1 - sqrt(1 - 4*x))/(2*x)"
     answers = {
         SCHRODER: {
@@ -82,6 +84,7 @@ def permpal_answers():
             "generating_function_sympy": f"{catalan} + x**3/(1 - x)",
         },
         "012": {
+            "specs_and_eqs": [{"spec_json": av_012.to_jsonable()}],
             "min_poly_maple": "x*F(x)^2-F(x)+1 = 0",
             "generating_function_sympy": catalan,
         },

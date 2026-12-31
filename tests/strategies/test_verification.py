@@ -23,10 +23,15 @@ from permuta.enumeration_strategies import (
 from permuta.enumeration_strategies.core_strategies import RdCdCoreStrategy
 from permuta.misc import DIR_NORTH
 from tilings import GriddedPerm, Tiling
-from tilings.assumptions import TrackingAssumption
+from tilings.assumptions import (
+    SkewComponentAssumption,
+    SumComponentAssumption,
+    TrackingAssumption,
+)
 from tilings.strategies import (
     BasicVerificationStrategy,
     ElementaryVerificationStrategy,
+    FactorFactory,
     InsertionEncodingVerificationStrategy,
     LocallyFactorableVerificationStrategy,
     LocalVerificationStrategy,
@@ -587,6 +592,133 @@ class TestInsertionEncodingVerificationStrategy(CommonTest):
         x = sympy.Symbol("x")
         expected_gf = (1 - x) / (4 * x**2 - 4 * x + 1)
         assert sympy.simplify(strategy.get_genf(enum_verified[0]) - expected_gf) == 0
+
+    @pytest.fixture
+    def one_row(self):
+        return Tiling(
+            obstructions=[
+                GriddedPerm.single_cell((0, 1, 2), (0, 0)),
+                GriddedPerm.single_cell((0, 2, 1), (0, 0)),
+                GriddedPerm.single_cell((0, 1), (1, 0)),
+                GriddedPerm((1, 0), ((0, 0), (1, 0))),
+            ]
+        )
+
+    @pytest.fixture
+    def one_column(self):
+        return Tiling(
+            obstructions=[
+                GriddedPerm.single_cell((0, 1), (0, 0)),
+                GriddedPerm.single_cell((1, 0), (0, 1)),
+                GriddedPerm((0, 1, 2), ((0, 0), (0, 1), (0, 1))),
+            ],
+            requirements=[
+                [
+                    GriddedPerm.single_cell((0,), (0, 0)),
+                    GriddedPerm.single_cell((0, 1), (0, 1)),
+                ]
+            ],
+        )
+
+    def test_get_terms(self, strategy, enum_verified, one_row, one_column):
+        for tiling in [*enum_verified, one_row, one_column]:
+            for size in range(6):
+                assert strategy.get_terms(tiling, size) == tiling.get_terms(size)
+
+    def test_get_terms_tracked(self, strategy, one_row, one_column):
+        for tiling in [
+            one_row.add_assumption(TrackingAssumption.from_cells([(1, 0)])),
+            one_column.add_assumptions(
+                [
+                    TrackingAssumption.from_cells([(0, 0)]),
+                    TrackingAssumption.from_cells([(0, 0), (0, 1)]),
+                ]
+            ),
+        ]:
+            for size in range(6):
+                assert strategy.get_terms(tiling, size) == tiling.get_terms(size)
+
+    def test_same_tiling_with_other_assumptions(self, strategy, one_row):
+        # in a search one strategy can verify a tiling several times, with other cells
+        # tracked each time
+        first = TrackingAssumption.from_cells([(0, 0)])
+        second = TrackingAssumption.from_cells([(1, 0)])
+        both = TrackingAssumption.from_cells([(0, 0), (1, 0)])
+        for assumptions in [[], [first], [second], [both], [first, second]]:
+            tiling = one_row.add_assumptions(assumptions)
+            assert strategy.get_terms(tiling, 4) == tiling.get_terms(4)
+
+    def test_random_sample(self, strategy, one_row, one_column):
+        for tiling in (one_row, one_column):
+            # each of the at most 8 gridded permutations is missed with a
+            # probability below 10^-17
+            sampled = {
+                strategy.random_sample_object_of_size(tiling, 3) for _ in range(300)
+            }
+            assert sampled == set(tiling.gridded_perms_of_length(3))
+
+    def test_random_sample_tracked(self, strategy):
+        point = Tiling.from_string("12_21").insert_cell((0, 0))
+        tracked = point.add_assumption(TrackingAssumption.from_cells([(0, 0)]))
+        assert strategy.random_sample_object_of_size(
+            tracked, 1, k_0=1
+        ) == GriddedPerm.single_cell((0,), (0, 0))
+
+    def test_specification_is_kept(self, strategy, one_row):
+        specification = strategy.get_specification(one_row)
+        assert strategy.get_specification(one_row) is specification
+
+    def test_equality_after_counting(self, strategy, one_row):
+        class Subclass(InsertionEncodingVerificationStrategy):
+            pass
+
+        strategy.get_terms(one_row, 3)
+        assert strategy == InsertionEncodingVerificationStrategy()
+        assert strategy != InsertionEncodingVerificationStrategy(ignore_parent=True)
+        assert strategy != Subclass()
+        assert strategy != MonotoneTreeVerificationStrategy(ignore_parent=False)
+
+    @pytest.mark.timeout(60)
+    @pytest.mark.parametrize(
+        "kinds",
+        [
+            [SumComponentAssumption],
+            [SkewComponentAssumption],
+            [SumComponentAssumption, TrackingAssumption],
+            [SkewComponentAssumption, TrackingAssumption],
+        ],
+    )
+    def test_component_assumption_refused(self, strategy, kinds):
+        # the search for a specification of such a tiling may never end
+        tiling = Tiling.from_string("132_312_321").add_assumptions(
+            kind.from_cells([(0, 0)]) for kind in kinds
+        )
+        assert strategy.verified(tiling)
+        with pytest.raises(NotImplementedError):
+            strategy.get_terms(tiling, 3)
+        with pytest.raises(NotImplementedError):
+            strategy.random_sample_object_of_size(tiling, 3)
+
+    def test_leaves_of_a_specification(self, strategy):
+        root = Tiling(
+            obstructions=[
+                GriddedPerm.single_cell((0, 1, 2), (0, 0)),
+                GriddedPerm.single_cell((0, 2, 1), (0, 0)),
+                GriddedPerm.single_cell((0, 1), (1, 1)),
+            ]
+        )
+        factor_rule = next(FactorFactory()(root))(root)
+        specification = CombinatorialSpecification(
+            root, [factor_rule, *map(strategy, factor_rule.children)]
+        )
+        copied = CombinatorialSpecification.from_dict(specification.to_jsonable())
+        assert [specification.count_objects_of_size(size) for size in range(7)] == [
+            sum(1 for _ in root.gridded_perms_of_length(size)) for size in range(7)
+        ]
+        assert specification.sanity_check(4)
+        sample = specification.random_sample_object_of_size(5)
+        assert len(sample) == 5 and sample in root
+        assert specification == copied
 
 
 class TestMonotoneTreeVerificationStrategy(CommonTest):
@@ -1606,6 +1738,20 @@ class TestOneByOneVerificationStrategy(CommonTest):
             32283,
             64944,
             130358,
+        ]
+
+    def test_get_terms_with_insertion_encoding_leaf(self, strategy):
+        # the smallest specification has the leaf Av(12), verified by the insertion
+        # encoding
+        tiling = Tiling.from_string("123_3412")
+        assert [strategy.get_terms(tiling, size)[()] for size in range(7)] == [
+            1,
+            1,
+            2,
+            5,
+            13,
+            33,
+            80,
         ]
 
     def test_subclass(self, strategy):

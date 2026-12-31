@@ -190,6 +190,10 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   each other. Each specification that PermPAL has of the class is tried, and an
   `InvalidOperationError` is raised if none loads. Only the first was tried, as it
   is saved, and most often ended in an `AssertionError` if it did not load.
+- `InsertionEncodingVerificationStrategy` counts the tilings it verifies, and
+  samples from them, with the specification that its pack finds. Before, a
+  specification with such a leaf could not be counted. Tilings with component
+  assumptions are still refused.
 
 ### Changed
 

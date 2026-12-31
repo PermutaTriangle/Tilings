@@ -1144,10 +1144,29 @@ class LocalVerificationStrategy(BasisAwareVerificationStrategy):
 class InsertionEncodingVerificationStrategy(TileScopeVerificationStrategy):
     """
     Verify all n x 1 and 1 x n tilings that have a regular insertion encoding.
+
+    A verified tiling is counted, and sampled from, with the specification that
+    the pack finds for it.
+
+    Examples:
+        >>> strategy = InsertionEncodingVerificationStrategy()
+        >>> tiling = Tiling.from_string("132_312")
+        >>> [strategy.get_terms(tiling, size)[()] for size in range(6)]
+        [1, 1, 2, 4, 8, 16]
     """
 
     def __init__(self, ignore_parent: bool = False):
         super().__init__(ignore_parent=ignore_parent)
+        self._specifications: Dict[Tiling, CombinatorialSpecification] = {}
+
+    def __eq__(self, other: object) -> bool:
+        # The specifications found so far do not tell two strategies apart.
+        if not isinstance(other, InsertionEncodingVerificationStrategy):
+            return NotImplemented
+        return (
+            self.__class__ == other.__class__
+            and self.ignore_parent == other.ignore_parent
+        )
 
     def pack(self, comb_class: Tiling) -> StrategyPack:
         # pylint: disable=import-outside-toplevel
@@ -1162,6 +1181,25 @@ class InsertionEncodingVerificationStrategy(TileScopeVerificationStrategy):
                 "tiling does not has a regular insertion encoding"
             )
         return pack.add_initial(DetectComponentsStrategy())
+
+    def get_specification(
+        self, comb_class: Tiling
+    ) -> CombinatorialSpecification[Tiling, GriddedPerm]:
+        """
+        Return the specification that the pack finds for the tiling.
+
+        It is kept, since counting asks for it again at every size.
+
+        Examples:
+            >>> strategy = InsertionEncodingVerificationStrategy()
+            >>> tiling = Tiling.from_string("132_312")
+            >>> specification = strategy.get_specification(tiling)
+            >>> strategy.get_specification(tiling) is specification
+            True
+        """
+        if comb_class not in self._specifications:
+            self._specifications[comb_class] = super().get_specification(comb_class)
+        return self._specifications[comb_class]
 
     @staticmethod
     def has_rightmost_insertion_encoding(tiling: Tiling) -> bool:
@@ -1189,26 +1227,50 @@ class InsertionEncodingVerificationStrategy(TileScopeVerificationStrategy):
     def from_dict(cls, d: dict) -> "InsertionEncodingVerificationStrategy":
         return cls(**d)
 
-    def get_terms(self, comb_class: Tiling, n: int) -> Terms:
-        raise NotImplementedError(
-            "Not implemented method to count objects for insertion encoding "
-            "verified tilings"
-        )
+    @staticmethod
+    def _refuse_component_assumptions(tiling: Tiling) -> None:
+        """
+        Raise an error if the tiling has a component assumption.
 
-    def generate_objects_of_size(
-        self, comb_class: Tiling, n: int, **parameters: int
-    ) -> Iterator[GriddedPerm]:
-        raise NotImplementedError(
-            "Not implemented method to generate objects for insertion encoding "
-            "verified tilings"
-        )
+        The search for a specification of such a tiling may never end.
+        """
+        if any(
+            isinstance(assumption, ComponentAssumption)
+            for assumption in tiling.assumptions
+        ):
+            raise NotImplementedError(
+                "Not implemented counting or sampling for insertion encoding "
+                "verified tilings with component assumptions"
+            )
+
+    def get_terms(self, comb_class: Tiling, n: int) -> Terms:
+        """
+        Return how many gridded permutations of size n the tiling has, by parameters.
+
+        Examples:
+            >>> strategy = InsertionEncodingVerificationStrategy()
+            >>> strategy.get_terms(Tiling.from_string("132_312"), 4)
+            Counter({(): 8})
+        """
+        self._refuse_component_assumptions(comb_class)
+        return super().get_terms(comb_class, n)
 
     def random_sample_object_of_size(
         self, comb_class: Tiling, n: int, **parameters: int
     ) -> GriddedPerm:
-        raise NotImplementedError(
-            "Not implemented random sample for insertion encoding verified tilings"
-        )
+        """
+        Return a random gridded permutation of size n on the tiling.
+
+        It is uniform among those with the given values of the parameters.
+
+        Examples:
+            >>> strategy = InsertionEncodingVerificationStrategy()
+            >>> tiling = Tiling.from_string("132_312")
+            >>> strategy.random_sample_object_of_size(tiling, 6) in tiling
+            True
+        """
+        self._refuse_component_assumptions(comb_class)
+        return super().random_sample_object_of_size(comb_class, n, **parameters)
 
     def __str__(self) -> str:
         return "insertion encoding verified"
